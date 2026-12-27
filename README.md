@@ -3,7 +3,8 @@
 Plataformas cooperativo para 2 jugadores inspirado en *Level Devil* (TypeScript + Vite + Canvas 2D + Web Audio + Capacitor Android), con:
 
 - **Física determinista 60 Hz** exclusiva del Host (*coyote time* y *jump buffering* de 100 ms, colisión superior para subirse a la cabeza del compañero).
-- **Niveles 100 % declarativos** en `src/levels/*.json` (5 niveles iniciales).
+- **200 niveles 100 % declarativos** en `src/levels/theme1_dungeon.json`–`theme5_inferno.json` (**5 temáticas × 40 niveles**: Mazmorra Engañosa, Fábrica Mecánica, Caverna Helada, Laboratorio Cuántico e Infierno Espejo).
+- **Progreso secuencial por jugador** (`localStorage` + `E|PRG|`), portada inicial con botón **Jugar**, HUD limpio con botón **☰** y selector en 2 pasos (**Temáticas → 40 cajitas bloqueadas/desbloqueadas**).
 - **Multijugador desacoplado:** Local 2J en teclado (`WASD` / Flechas), Online por código de 4 letras (PeerJS/WebRTC) y Offline sin cobertura en Android (Google Nearby Connections `P2P_POINT_TO_POINT`).
 - **Auto-actualización in-app** desde GitHub Releases (`AppUpdaterPlugin.java` + progreso de descarga).
 - **CI/CD automático** en `.github/workflows/release-apk.yml`.

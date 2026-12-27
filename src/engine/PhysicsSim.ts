@@ -3,8 +3,13 @@ import {
   GRID_ROWS,
   TILE_SIZE,
   WORLD_HEIGHT,
+  getLaserBounds,
+  getLaserPhase,
+  getMovingEntityBounds,
+  isSolidChar,
   isSpikeChar,
   type LevelDefinition,
+  type MovingEntityBounds,
   type TileChar,
 } from '../levels/LevelSchema.ts';
 import type { InputState } from '../input/InputTypes.ts';
@@ -17,6 +22,7 @@ export const MOVE_SPEED = 195;
 export const GRAVITY = 1350;
 export const MAX_FALL_SPEED = 620;
 export const JUMP_VELOCITY = -470;
+export const BOUNCE_VELOCITY = -650;
 export const COYOTE_TIME_S = 0.1;
 export const JUMP_BUFFER_S = 0.1;
 export const RESPAWN_DELAY_S = 0.3;
@@ -33,6 +39,7 @@ export interface PlayerState {
   vy: number;
   facing: -1 | 1;
   grounded: boolean;
+  onIce: boolean;
   coyoteTimer: number;
   jumpBufferTimer: number;
   prevJump: boolean;
@@ -65,6 +72,7 @@ export class PhysicsSim {
   private respawnTimer = 0;
   private jumpCount = 0;
   private jumpTicks: number[] = [];
+  private pendingDelays: Record<number, number> = {};
 
   constructor(level: LevelDefinition) {
     this.level = level;
@@ -91,6 +99,7 @@ export class PhysicsSim {
     this.respawnTimer = 0;
     this.jumpCount = 0;
     this.jumpTicks = [];
+    this.pendingDelays = {};
     this.currentTick = 0;
     this.resetButtons();
     this.players = [
@@ -119,6 +128,7 @@ export class PhysicsSim {
       vy: 0,
       facing: 1,
       grounded: false,
+      onIce: false,
       coyoteTimer: 0,
       jumpBufferTimer: 0,
       prevJump: false,
@@ -145,11 +155,15 @@ export class PhysicsSim {
       return events;
     }
 
+    const prevTick = this.currentTick;
     this.currentTick++;
-    const inverted = this.derived.controlsInverted;
+    const invertedControls = this.derived.controlsInverted;
+    const gDir = this.derived.gravityInverted ? -1 : 1;
+    const windVx = this.derived.windVx;
+
     const inputs: [InputState, InputState] = [
-      inverted ? { left: rawP1.right, right: rawP1.left, jump: rawP1.jump } : rawP1,
-      inverted ? { left: rawP2.right, right: rawP2.left, jump: rawP2.jump } : rawP2,
+      invertedControls ? { left: rawP1.right, right: rawP1.left, jump: rawP1.jump } : rawP1,
+      invertedControls ? { left: rawP2.right, right: rawP2.left, jump: rawP2.jump } : rawP2,
     ];
 
     const prevPos: [{ x: number; y: number; grounded: boolean }, { x: number; y: number; grounded: boolean }] = [
@@ -157,7 +171,18 @@ export class PhysicsSim {
       { x: this.players[1].x, y: this.players[1].y, grounded: this.players[1].grounded },
     ];
 
-    // 1. Actualizar temporizadores de input (coyote + jump buffer) y velocidad horizontal
+    // Precalcular plataformas móviles del tick anterior y actual para colisión y transporte
+    const movingPlatforms: Array<{ prev: MovingEntityBounds; curr: MovingEntityBounds }> = [];
+    for (const ent of this.level.movingEntities ?? []) {
+      if (ent.kind !== 'platform') continue;
+      if (ent.triggerBit !== undefined && (this.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
+      movingPlatforms.push({
+        prev: getMovingEntityBounds(ent, prevTick),
+        curr: getMovingEntityBounds(ent, this.currentTick),
+      });
+    }
+
+    // 1. Timers de input (coyote + jump buffer), hielo, viento y velocidad
     for (let i = 0; i < 2; i++) {
       const p = this.players[i];
       const inp = inputs[i];
@@ -176,13 +201,21 @@ export class PhysicsSim {
       p.prevJump = inp.jump;
 
       const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-      p.vx = moveDir * MOVE_SPEED;
+      const targetVx = moveDir * MOVE_SPEED + windVx;
+      if (p.onIce && p.grounded) {
+        // Inercia resbaladiza en bloques de hielo
+        const accel = moveDir !== 0 ? 480 : 145;
+        if (p.vx < targetVx) p.vx = Math.min(targetVx, p.vx + accel * dt);
+        else if (p.vx > targetVx) p.vx = Math.max(targetVx, p.vx - accel * dt);
+      } else {
+        p.vx = targetVx;
+      }
       if (moveDir !== 0) {
         p.facing = moveDir > 0 ? 1 : -1;
       }
 
       if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
-        p.vy = JUMP_VELOCITY;
+        p.vy = JUMP_VELOCITY * gDir;
         p.grounded = false;
         p.coyoteTimer = 0;
         p.jumpBufferTimer = 0;
@@ -196,36 +229,77 @@ export class PhysicsSim {
         events.push({ type: 'jump', playerId: p.id });
       }
 
-      // Gravedad y corte suave al soltar salto
-      if (!inp.jump && p.vy < -180) {
+      // Corte suave al soltar salto
+      if (!inp.jump && p.vy * gDir < -180) {
         p.vy *= 0.88;
       }
-      p.vy = Math.min(MAX_FALL_SPEED, p.vy + GRAVITY * dt);
+      p.vy += GRAVITY * gDir * dt;
+      if (p.vy > MAX_FALL_SPEED) p.vy = MAX_FALL_SPEED;
+      if (p.vy < -MAX_FALL_SPEED) p.vy = -MAX_FALL_SPEED;
 
-      // Recuperar squash & stretch suavemente
       p.squashX += (1 - p.squashX) * 0.25;
       p.squashY += (1 - p.squashY) * 0.25;
     }
 
-    // 2. Detectar quién estaba apoyado sobre la cabeza del otro antes de mover
+    // 2. Detectar quién estaba apoyado sobre la cabeza del compañero
     const carrierBefore: [number, number] = [-1, -1];
     for (let i = 0; i < 2; i++) {
-      const a = this.players[i];
-      const b = this.players[1 - i];
-      if (this.isStandingOn(a, b)) {
+      if (this.isStandingOn(this.players[i], this.players[1 - i], gDir)) {
         carrierBefore[i] = 1 - i;
       }
     }
 
-    // 3. Resolver movimiento contra el escenario (eje X luego Y)
+    // 3. Mover y colisionar contra el escenario
     for (let i = 0; i < 2; i++) {
       const p = this.players[i];
       p.grounded = false;
+      p.onIce = false;
       this.moveAndCollideX(p, p.vx * dt);
-      this.moveAndCollideY(p, p.vy * dt);
+      const bounced = this.moveAndCollideY(p, p.vy * dt, gDir);
+      if (bounced) {
+        p.vy = BOUNCE_VELOCITY * gDir;
+        p.grounded = false;
+        p.coyoteTimer = 0;
+        p.squashX = 0.78;
+        p.squashY = 1.28;
+        events.push({ type: 'jump', playerId: p.id });
+      }
     }
 
-    // 4. Transportar al jugador que estaba sobre la cabeza del compañero
+    // 3b. Colisión y transporte en plataformas móviles (one-way superior según gravedad)
+    for (let i = 0; i < 2; i++) {
+      const p = this.players[i];
+      for (const mp of movingPlatforms) {
+        const overlapX = Math.min(p.x + p.w, mp.curr.x + mp.curr.w) - Math.max(p.x, mp.curr.x);
+        if (overlapX <= 2) continue;
+
+        const platDx = mp.curr.x - mp.prev.x;
+        const platDy = mp.curr.y - mp.prev.y;
+
+        if (gDir === 1) {
+          const wasAbove = prevPos[i].y + p.h <= mp.prev.y + 8;
+          const nowTouching = p.y + p.h >= mp.curr.y && p.y + p.h <= mp.curr.y + mp.curr.h + 10;
+          if (wasAbove && nowTouching && p.vy >= -20) {
+            p.y = mp.curr.y - p.h;
+            p.vy = 0;
+            p.grounded = true;
+            if (Math.abs(platDx) > 0.001) this.moveAndCollideX(p, platDx);
+            if (Math.abs(platDy) > 0.001 && p.y + p.h > mp.curr.y) p.y = mp.curr.y - p.h;
+          }
+        } else {
+          const wasBelow = prevPos[i].y >= mp.prev.y + mp.prev.h - 8;
+          const nowTouching = p.y <= mp.curr.y + mp.curr.h && p.y >= mp.curr.y - 10;
+          if (wasBelow && nowTouching && p.vy <= 20) {
+            p.y = mp.curr.y + mp.curr.h;
+            p.vy = 0;
+            p.grounded = true;
+            if (Math.abs(platDx) > 0.001) this.moveAndCollideX(p, platDx);
+          }
+        }
+      }
+    }
+
+    // 4. Transportar al jugador apoyado sobre la cabeza del compañero
     for (let i = 0; i < 2; i++) {
       const cIdx = carrierBefore[i];
       if (cIdx === -1) continue;
@@ -233,32 +307,40 @@ export class PhysicsSim {
       const carrier = this.players[cIdx];
       const carrierDx = carrier.x - prevPos[cIdx].x;
       const carrierDy = carrier.y - prevPos[cIdx].y;
-      if (rider.vy >= carrier.vy - 10) {
+      if ((rider.vy - carrier.vy) * gDir >= -10) {
         if (Math.abs(carrierDx) > 0.001) {
           this.moveAndCollideX(rider, carrierDx);
         }
-        if (carrierDy < 0) {
-          this.moveAndCollideY(rider, carrierDy);
+        if (carrierDy * gDir < 0) {
+          this.moveAndCollideY(rider, carrierDy, gDir);
         }
       }
     }
 
-    // 5. Colisión sólida one-way superior entre jugadores (subirse a la cabeza del compañero)
+    // 5. Colisión sólida one-way superior entre jugadores
+    let anyStacked = false;
     for (let i = 0; i < 2; i++) {
       const a = this.players[i];
       const b = this.players[1 - i];
-      const prevBottomA = prevPos[i].y + a.h;
-      const currBottomA = a.y + a.h;
       const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-      if (
-        overlapX > 4 &&
-        a.vy >= 0 &&
-        prevBottomA <= prevPos[1 - i].y + 8 &&
-        currBottomA >= b.y
-      ) {
-        a.y = b.y - a.h;
-        a.vy = 0;
-        a.grounded = true;
+      if (gDir === 1) {
+        const prevBottomA = prevPos[i].y + a.h;
+        const currBottomA = a.y + a.h;
+        if (overlapX > 4 && a.vy >= 0 && prevBottomA <= prevPos[1 - i].y + 8 && currBottomA >= b.y) {
+          a.y = b.y - a.h;
+          a.vy = 0;
+          a.grounded = true;
+          anyStacked = true;
+        }
+      } else {
+        const prevTopA = prevPos[i].y;
+        const currTopA = a.y;
+        if (overlapX > 4 && a.vy <= 0 && prevTopA >= prevPos[1 - i].y + b.h - 8 && currTopA <= b.y + b.h) {
+          a.y = b.y + b.h;
+          a.vy = 0;
+          a.grounded = true;
+          anyStacked = true;
+        }
       }
     }
 
@@ -271,7 +353,7 @@ export class PhysicsSim {
       }
     }
 
-    // 6. Botones y evaluación declarativa de triggers
+    // 6. Botones y evaluación declarativa de triggers (con retardo delayTicks)
     for (const btn of this.level.buttons ?? []) {
       const bx = btn.col * TILE_SIZE;
       const by = btn.row * TILE_SIZE + TILE_SIZE - 14;
@@ -289,27 +371,49 @@ export class PhysicsSim {
       }
     }
 
+    const prevMask = this.trapBitmask;
     const nextMask = evaluateTriggers({
       level: this.level,
-      trapBitmask: this.trapBitmask,
+      trapBitmask: prevMask,
       players: [this.players[0], this.players[1]],
       buttonPressed: this.buttonPressed,
       buttonWasPressed: this.buttonWasPressed,
+      playersStacked: anyStacked,
       jumpCount: this.jumpCount,
       jumpTicks: this.jumpTicks,
       currentTick: this.currentTick,
+      pendingDelays: this.pendingDelays,
     });
 
-    if (nextMask !== this.trapBitmask) {
+    if (nextMask !== prevMask) {
       this.trapBitmask = nextMask;
       this.derived = deriveLevelState(this.level, this.trapBitmask);
+      // Ejecutar swapPlayers one-shot cuando su bit cambia 0 -> 1
+      for (let i = 0; i < this.level.triggers.length; i++) {
+        const bit = 1 << i;
+        if ((prevMask & bit) === 0 && (nextMask & bit) !== 0) {
+          if (this.level.triggers[i].action.type === 'swapPlayers') {
+            const tmpX = this.players[0].x;
+            const tmpY = this.players[0].y;
+            this.players[0].x = this.players[1].x;
+            this.players[0].y = this.players[1].y;
+            this.players[1].x = tmpX;
+            this.players[1].y = tmpY;
+          }
+        }
+      }
       events.push({ type: 'trap', trapBitmask: this.trapBitmask });
     }
 
-    // 7. Detección de muerte (pinchos o caída al vacío)
+    // 7. Detección de muerte (pinchos, sierras, láseres o caída/subida fuera del mapa)
     for (let i = 0; i < 2; i++) {
       const p = this.players[i];
-      if (p.y > WORLD_HEIGHT + 20 || this.touchesSpike(p)) {
+      if (
+        p.y > WORLD_HEIGHT + 24 ||
+        p.y + p.h < -24 ||
+        this.touchesSpike(p) ||
+        this.touchesHazardEntity(p)
+      ) {
         p.alive = false;
         this.deaths++;
         this.phase = 'respawning';
@@ -325,7 +429,7 @@ export class PhysicsSim {
       }
     }
 
-    // 8. Comprobar puerta meta (exige ambos jugadores dentro)
+    // 8. Puerta meta (exige ambos jugadores dentro)
     const gx = this.derived.goal.col * TILE_SIZE + 2;
     const gy = (this.derived.goal.row + 1) * TILE_SIZE - 44;
     const gw = TILE_SIZE - 4;
@@ -347,16 +451,25 @@ export class PhysicsSim {
     return events;
   }
 
-  private isStandingOn(rider: PlayerState, carrier: PlayerState): boolean {
+  private isStandingOn(rider: PlayerState, carrier: PlayerState, gDir: 1 | -1): boolean {
     const overlapX = Math.min(rider.x + rider.w, carrier.x + carrier.w) - Math.max(rider.x, carrier.x);
-    return overlapX > 4 && Math.abs(rider.y + rider.h - carrier.y) <= 2.5 && rider.vy >= -5;
+    if (overlapX <= 4) return false;
+    if (gDir === 1) {
+      return Math.abs(rider.y + rider.h - carrier.y) <= 2.5 && rider.vy >= -5;
+    }
+    return Math.abs(rider.y - (carrier.y + carrier.h)) <= 2.5 && rider.vy <= 5;
+  }
+
+  private getTileAt(col: number, row: number): TileChar {
+    if (col < 0 || col >= GRID_COLS) return '#';
+    if (row < 0 || row >= GRID_ROWS) return '.';
+    return this.derived.tiles[row][col];
   }
 
   private isSolid(col: number, row: number): boolean {
     if (col < 0 || col >= GRID_COLS) return true;
-    if (row < 0) return true;
-    if (row >= GRID_ROWS) return false; // Permitir caída mortal fuera del mapa
-    return this.derived.tiles[row][col] === '#';
+    if (row < 0 || row >= GRID_ROWS) return false; // Permitir caída o salida superior mortal
+    return isSolidChar(this.derived.tiles[row][col]);
   }
 
   private moveAndCollideX(p: PlayerState, dx: number): void {
@@ -386,7 +499,8 @@ export class PhysicsSim {
     }
   }
 
-  private moveAndCollideY(p: PlayerState, dy: number): void {
+  private moveAndCollideY(p: PlayerState, dy: number, gDir: 1 | -1): boolean {
+    let bounced = false;
     p.y += dy;
     const leftCol = Math.floor((p.x + 0.5) / TILE_SIZE);
     const rightCol = Math.floor((p.x + p.w - 0.5) / TILE_SIZE);
@@ -394,23 +508,39 @@ export class PhysicsSim {
     if (dy >= 0) {
       const botRow = Math.floor((p.y + p.h) / TILE_SIZE);
       for (let c = leftCol; c <= rightCol; c++) {
-        if (this.isSolid(c, botRow)) {
+        const ch = this.getTileAt(c, botRow);
+        if (isSolidChar(ch)) {
           p.y = botRow * TILE_SIZE - p.h;
-          p.vy = 0;
-          p.grounded = true;
+          if (gDir === 1) {
+            p.vy = 0;
+            p.grounded = true;
+            if (ch === 'I') p.onIce = true;
+            if (ch === 'J') bounced = true;
+          } else {
+            p.vy = 0;
+          }
           break;
         }
       }
     } else {
       const topRow = Math.floor(p.y / TILE_SIZE);
       for (let c = leftCol; c <= rightCol; c++) {
-        if (this.isSolid(c, topRow)) {
+        const ch = this.getTileAt(c, topRow);
+        if (isSolidChar(ch)) {
           p.y = (topRow + 1) * TILE_SIZE;
-          p.vy = 0;
+          if (gDir === -1) {
+            p.vy = 0;
+            p.grounded = true;
+            if (ch === 'I') p.onIce = true;
+            if (ch === 'J') bounced = true;
+          } else {
+            p.vy = 0;
+          }
           break;
         }
       }
     }
+    return bounced;
   }
 
   private touchesSpike(p: PlayerState): boolean {
@@ -452,6 +582,34 @@ export class PhysicsSim {
         }
       }
     }
+    return false;
+  }
+
+  private touchesHazardEntity(p: PlayerState): boolean {
+    const pcx = p.x + p.w * 0.5;
+    const pcy = p.y + p.h * 0.5;
+
+    for (const ent of this.level.movingEntities ?? []) {
+      if (ent.kind !== 'saw') continue;
+      if (ent.triggerBit !== undefined && (this.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
+      const b = getMovingEntityBounds(ent, this.currentTick);
+      const scx = b.x + b.w * 0.5;
+      const scy = b.y + b.h * 0.5;
+      const sawRadius = Math.min(b.w, b.h) * 0.42;
+      const playerRadius = 9;
+      if (Math.hypot(pcx - scx, pcy - scy) < sawRadius + playerRadius) {
+        return true;
+      }
+    }
+
+    for (const laser of this.level.lasers ?? []) {
+      if (getLaserPhase(laser, this.currentTick) !== 'on') continue;
+      const lb = getLaserBounds(laser);
+      if (p.x + 2 < lb.x + lb.w && p.x + p.w - 2 > lb.x && p.y + 2 < lb.y + lb.h && p.y + p.h - 2 > lb.y) {
+        return true;
+      }
+    }
+
     return false;
   }
 }

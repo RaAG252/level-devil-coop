@@ -4,11 +4,12 @@ export type TransportState = 'idle' | 'hosting' | 'connecting' | 'connected' | '
 
 export type NetMessage =
   | { kind: 'input'; input: InputState }
-  | { kind: 'snapshot'; p1x: number; p1y: number; p2x: number; p2y: number; trapBitmask: number }
+  | { kind: 'snapshot'; p1x: number; p1y: number; p2x: number; p2y: number; trapBitmask: number; tick: number }
   | { kind: 'event'; event: 'LVL'; levelId: number }
   | { kind: 'event'; event: 'DIE'; deaths: number }
   | { kind: 'event'; event: 'WIN' }
-  | { kind: 'event'; event: 'RST' };
+  | { kind: 'event'; event: 'RST' }
+  | { kind: 'event'; event: 'PRG'; unlockedLevel: number; playerName: string };
 
 export interface GameTransport {
   readonly kind: 'peerjs' | 'nearby';
@@ -53,9 +54,10 @@ export function encodeSnapshot(
   p1y: number,
   p2x: number,
   p2y: number,
-  trapBitmask: number
+  trapBitmask: number,
+  tick: number
 ): string {
-  return `S|${p1x.toFixed(1)},${p1y.toFixed(1)},${p2x.toFixed(1)},${p2y.toFixed(1)}|${trapBitmask | 0}\n`;
+  return `S|${p1x.toFixed(1)},${p1y.toFixed(1)},${p2x.toFixed(1)},${p2y.toFixed(1)}|${trapBitmask | 0}|${tick | 0}\n`;
 }
 
 export function encodeLevelEvent(levelId: number): string {
@@ -72,6 +74,11 @@ export function encodeWinEvent(): string {
 
 export function encodeResetEvent(): string {
   return 'E|RST\n';
+}
+
+export function encodeProgressEvent(unlockedLevel: number, playerName: string): string {
+  const safeName = playerName.replace(/[|\r\n]/g, ' ').trim().slice(0, 20) || 'Jugador';
+  return `E|PRG|${Math.max(1, unlockedLevel | 0)}|${safeName}\n`;
 }
 
 export function parseMessage(rawLine: string): NetMessage | null {
@@ -99,6 +106,7 @@ export function parseMessage(rawLine: string): NetMessage | null {
     const p2x = Number(coords[2]);
     const p2y = Number(coords[3]);
     const trapBitmask = Number.parseInt(parts[2], 10);
+    const tick = parts.length >= 4 ? Number.parseInt(parts[3], 10) : 0;
     if (
       !Number.isFinite(p1x) ||
       !Number.isFinite(p1y) ||
@@ -108,7 +116,15 @@ export function parseMessage(rawLine: string): NetMessage | null {
     ) {
       return null;
     }
-    return { kind: 'snapshot', p1x, p1y, p2x, p2y, trapBitmask: trapBitmask | 0 };
+    return {
+      kind: 'snapshot',
+      p1x,
+      p1y,
+      p2x,
+      p2y,
+      trapBitmask: trapBitmask | 0,
+      tick: Number.isFinite(tick) ? tick | 0 : 0,
+    };
   }
 
   if (tag === 'E' && parts.length >= 2) {
@@ -128,6 +144,12 @@ export function parseMessage(rawLine: string): NetMessage | null {
     }
     if (sub === 'RST') {
       return { kind: 'event', event: 'RST' };
+    }
+    if (sub === 'PRG' && parts.length >= 3) {
+      const unlockedLevel = Number.parseInt(parts[2], 10);
+      if (!Number.isFinite(unlockedLevel)) return null;
+      const playerName = parts.slice(3).join(' ').trim() || 'Jugador';
+      return { kind: 'event', event: 'PRG', unlockedLevel: Math.max(1, unlockedLevel), playerName };
     }
   }
 

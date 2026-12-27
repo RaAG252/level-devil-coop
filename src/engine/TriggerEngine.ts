@@ -22,6 +22,8 @@ export interface DerivedLevelState {
   fakeFloors: boolean[][];
   goal: TileCoord;
   controlsInverted: boolean;
+  gravityInverted: boolean;
+  windVx: number;
 }
 
 export interface TriggerEvalContext {
@@ -30,9 +32,12 @@ export interface TriggerEvalContext {
   players: readonly [PlayerBox, PlayerBox];
   buttonPressed: Readonly<Record<string, boolean>>;
   buttonWasPressed: Readonly<Record<string, boolean>>;
+  playersStacked: boolean;
   jumpCount: number;
   jumpTicks: readonly number[];
   currentTick: number;
+  /** Mapa mutable (en el Host) de contadores pendientes para reglas con delayTicks. */
+  pendingDelays?: Record<number, number>;
 }
 
 export function deriveLevelState(level: LevelDefinition, trapBitmask: number): DerivedLevelState {
@@ -53,6 +58,8 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
 
   let goal = findInitialGoal(level);
   let controlsInverted = false;
+  let gravityInverted = false;
+  let windVx = 0;
 
   for (let i = 0; i < level.triggers.length; i++) {
     if ((trapBitmask & (1 << i)) === 0) continue;
@@ -90,10 +97,19 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
           fakeFloors[pt.row][pt.col] = true;
         }
         break;
+      case 'gravityFlip':
+        gravityInverted = action.inverted ?? true;
+        break;
+      case 'setWind':
+        windVx = action.vx;
+        break;
+      case 'swapPlayers':
+        // Efecto instantáneo gestionado en PhysicsSim cuando el bit pasa 0 -> 1.
+        break;
     }
   }
 
-  return { tiles, fakeFloors, goal, controlsInverted };
+  return { tiles, fakeFloors, goal, controlsInverted, gravityInverted, windVx };
 }
 
 function expandTileRectList(rects: Parameters<typeof expandTileRect>[0][]): TileCoord[] {
@@ -120,6 +136,17 @@ export function evaluateTriggers(ctx: TriggerEvalContext): number {
     const bit = 1 << i;
     const rule = ctx.level.triggers[i];
     if (rule.once && (mask & bit) !== 0) {
+      continue;
+    }
+
+    // Si ya hay un retardo armado para una regla once, descontarlo hasta disparar.
+    const delayTicks = rule.delayTicks ?? 0;
+    if (rule.once && delayTicks > 0 && ctx.pendingDelays && ctx.pendingDelays[i] !== undefined) {
+      ctx.pendingDelays[i]--;
+      if (ctx.pendingDelays[i] <= 0) {
+        delete ctx.pendingDelays[i];
+        mask |= bit;
+      }
       continue;
     }
 
@@ -170,11 +197,33 @@ export function evaluateTriggers(ctx: TriggerEvalContext): number {
         }
         break;
       }
+      case 'onPlayersStacked': {
+        matched = ctx.playersStacked;
+        break;
+      }
+      case 'onPlayerSeparated': {
+        const distPx = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+        matched = distPx >= cond.maxDistTiles * TILE_SIZE;
+        break;
+      }
     }
 
     if (matched) {
-      mask |= bit;
+      if (delayTicks > 0 && ctx.pendingDelays) {
+        if (ctx.pendingDelays[i] === undefined) {
+          ctx.pendingDelays[i] = delayTicks;
+        } else {
+          ctx.pendingDelays[i]--;
+          if (ctx.pendingDelays[i] <= 0) {
+            delete ctx.pendingDelays[i];
+            mask |= bit;
+          }
+        }
+      } else {
+        mask |= bit;
+      }
     } else if (!rule.once) {
+      if (ctx.pendingDelays) delete ctx.pendingDelays[i];
       mask &= ~bit;
     }
   }

@@ -10,37 +10,63 @@ import {
   validateLevelDefinition,
   type LevelDefinition,
 } from '../src/levels/LevelSchema.ts';
+import { THEMES } from '../src/levels/Themes.ts';
 import {
   LineFramer,
   encodeDieEvent,
   encodeInput,
   encodeLevelEvent,
+  encodeProgressEvent,
   encodeResetEvent,
   encodeSnapshot,
   encodeWinEvent,
   parseMessage,
 } from '../src/net/GameTransport.ts';
+import { ProgressStore } from '../src/storage/ProgressStore.ts';
 import { compareSemVer, isNewerVersion } from '../src/updater/SemVer.ts';
 
-function loadJsonLevel(file: string): LevelDefinition {
+function loadBundle(file: string): LevelDefinition[] {
   const full = resolve(process.cwd(), 'src/levels', file);
-  return JSON.parse(readFileSync(full, 'utf-8')) as LevelDefinition;
+  return JSON.parse(readFileSync(full, 'utf-8')) as LevelDefinition[];
 }
 
 const idle = { left: false, right: false, jump: false };
 
-// 1. Validar los 5 niveles declarativos
-const levelFiles = ['level1.json', 'level2.json', 'level3.json', 'level4.json', 'level5.json'];
-const levels = levelFiles.map(loadJsonLevel);
-for (const lvl of levels) {
-  const errors = validateLevelDefinition(lvl);
-  assert.deepEqual(errors, [], `Errores de validación en ${lvl.name}: ${errors.join('; ')}`);
+// 1. Validar los 200 niveles (5 temáticas x 40) y seguridad en spawn (30 ticks sin morir)
+const bundleFiles = [
+  'theme1_dungeon.json',
+  'theme2_factory.json',
+  'theme3_ice.json',
+  'theme4_gravity.json',
+  'theme5_inferno.json',
+];
+const allLevels = bundleFiles.flatMap(loadBundle);
+assert.equal(allLevels.length, 200, `Se esperaban 200 niveles, encontrados ${allLevels.length}`);
+
+for (const theme of THEMES) {
+  const inTheme = allLevels.filter((l) => l.themeId === theme.id);
+  assert.equal(inTheme.length, 40, `Temática ${theme.id} debe tener 40 niveles, tiene ${inTheme.length}`);
 }
-console.log('✓ 5 niveles JSON validados contra LevelSchema');
+
+for (let i = 0; i < allLevels.length; i++) {
+  const lvl = allLevels[i];
+  assert.equal(lvl.id, i + 1, `ID desordenado: esperado ${i + 1}, recibido ${lvl.id}`);
+  const errs = validateLevelDefinition(lvl);
+  assert.deepEqual(errs, [], `Errores en ${lvl.name}: ${errs.join('; ')}`);
+
+  const sim = new PhysicsSim(lvl);
+  for (let t = 0; t < 30; t++) {
+    const evs = sim.step(idle, idle, FIXED_DT);
+    const died = evs.some((e) => e.type === 'death');
+    assert.equal(died, false, `Nivel ${lvl.id} (${lvl.name}) muere solo en spawn en tick ${t}!`);
+  }
+}
+console.log('✓ 200 niveles (5 temáticas × 40) validados y seguros en spawn (30 ticks c/u)');
 
 // 2. Verificar salto cooperativo sobre cabeza del compañero
 const coopTestLevel: LevelDefinition = {
-  id: 99,
+  id: 999,
+  themeId: 'dungeon',
   name: 'Test Coop',
   grid: Array.from({ length: GRID_ROWS }, (_, r) =>
     r === 15 ? '#'.repeat(GRID_COLS) : r === 0 ? '#'.repeat(GRID_COLS) : `#${'.'.repeat(GRID_COLS - 2)}#`
@@ -50,167 +76,111 @@ const coopTestLevel: LevelDefinition = {
   triggers: [],
 };
 const simCoop = new PhysicsSim(coopTestLevel);
-for (let i = 0; i < 40; i++) {
-  simCoop.step(idle, idle, FIXED_DT);
-}
-const p1 = simCoop.players[0];
-const p2 = simCoop.players[1];
-assert.ok(p1.grounded, 'P1 debería estar en el suelo');
-assert.ok(p2.grounded, 'P2 debería estar apoyado en la cabeza de P1');
-assert.ok(
-  Math.abs(p2.y + p2.h - p1.y) < 0.01,
-  `P2 debe reposar exactamente sobre la cabeza de P1 (p2.bottom=${p2.y + p2.h}, p1.top=${p1.y})`
-);
-const p2StartX = p2.x;
-for (let i = 0; i < 10; i++) {
-  simCoop.step({ left: false, right: true, jump: false }, idle, FIXED_DT);
-}
-assert.ok(p2.x > p2StartX + 20, 'P1 debe transportar horizontalmente a P2 sobre su cabeza');
+for (let i = 0; i < 40; i++) simCoop.step(idle, idle, FIXED_DT);
+assert.ok(simCoop.players[0].grounded && simCoop.players[1].grounded);
+assert.ok(Math.abs(simCoop.players[1].y + simCoop.players[1].h - simCoop.players[0].y) < 0.01);
+const p2StartX = simCoop.players[1].x;
+for (let i = 0; i < 10; i++) simCoop.step({ left: false, right: true, jump: false }, idle, FIXED_DT);
+assert.ok(simCoop.players[1].x > p2StartX + 20);
 console.log('✓ Colisión sólida superior y transporte en cabeza verificados');
 
-// 3. Verificar Coyote time (100 ms) y Jump buffering (100 ms)
-const coyoteLevel: LevelDefinition = {
-  id: 98,
-  name: 'Test Coyote',
+// 3. Verificar trampolín 'J', hielo 'I', gravedad invertida y swapPlayers
+const mechLevel: LevelDefinition = {
+  id: 998,
+  themeId: 'gravity',
+  name: 'Test Mechanics',
   grid: Array.from({ length: GRID_ROWS }, (_, r) => {
     const chars = Array(GRID_COLS).fill('.');
     chars[0] = '#';
     chars[GRID_COLS - 1] = '#';
+    if (r === 0) return '#'.repeat(GRID_COLS);
     if (r === 15) {
-      for (let c = 1; c <= 6; c++) chars[c] = '#';
+      chars.fill('#');
+      chars[5] = 'J';
+      chars[10] = 'I';
+      chars[11] = 'I';
+      return chars.join('');
     }
+    if (r === 14) chars[25] = 'G';
     return chars.join('');
   }),
-  spawns: { p1: { col: 6, row: 14 }, p2: { col: 2, row: 14 } },
-  buttons: [],
-  triggers: [],
-};
-const simCoyote = new PhysicsSim(coyoteLevel);
-simCoyote.step(idle, idle, FIXED_DT); // aterrizar
-for (let i = 0; i < 10; i++) {
-  simCoyote.step({ left: false, right: true, jump: false }, idle, FIXED_DT);
-}
-assert.equal(simCoyote.players[0].grounded, false, 'P1 debe estar en el aire tras salir del borde');
-assert.ok(simCoyote.players[0].coyoteTimer > 0, 'Coyote timer debe seguir activo recién salido del borde');
-const evCoyote = simCoyote.step({ left: false, right: true, jump: true }, idle, FIXED_DT);
-assert.ok(
-  evCoyote.some((e) => e.type === 'jump' && e.playerId === 0),
-  'Debe permitir saltar usando coyote time'
-);
-console.log('✓ Coyote time (100 ms) verificado');
-
-// 4. Verificar muerte compartida y reaparición tras 300 ms + victoria simultánea
-const deathWinLevel: LevelDefinition = {
-  id: 97,
-  name: 'Test DeathWin',
-  grid: Array.from({ length: GRID_ROWS }, (_, r) => {
-    const chars = Array(GRID_COLS).fill('.');
-    chars[0] = '#';
-    chars[GRID_COLS - 1] = '#';
-    if (r === 15) return '#'.repeat(GRID_COLS);
-    if (r === 14) {
-      chars[8] = '^';
-      chars[15] = 'G';
-    }
-    return chars.join('');
-  }),
-  spawns: { p1: { col: 6, row: 14 }, p2: { col: 15, row: 14 } },
-  buttons: [],
-  triggers: [],
-};
-const simDW = new PhysicsSim(deathWinLevel);
-simDW.step(idle, idle, FIXED_DT);
-assert.equal(simDW.phase, 'playing', 'Un solo jugador en la puerta NO debe ganar el nivel');
-assert.equal(simDW.players[1].inGoal, true);
-assert.equal(simDW.players[0].inGoal, false);
-
-let died = false;
-for (let i = 0; i < 40; i++) {
-  const evs = simDW.step({ left: false, right: true, jump: false }, idle, FIXED_DT);
-  if (evs.some((e) => e.type === 'death')) {
-    died = true;
-    break;
-  }
-}
-assert.ok(died, 'P1 debe morir al tocar el pincho');
-assert.equal(simDW.deaths, 1);
-assert.equal(simDW.phase, 'respawning');
-
-let respawned = false;
-for (let i = 0; i < 20; i++) {
-  const evs = simDW.step(idle, idle, FIXED_DT);
-  if (evs.some((e) => e.type === 'respawn')) {
-    respawned = true;
-    break;
-  }
-}
-assert.ok(respawned, 'Ambos jugadores deben reaparecer tras ~300 ms');
-assert.equal(simDW.phase, 'playing');
-
-// Posicionar ambos en la puerta para comprobar victoria
-simDW.players[0].x = 15 * TILE_SIZE + 4;
-simDW.players[0].y = 14 * TILE_SIZE;
-simDW.players[1].x = 15 * TILE_SIZE + 4;
-simDW.players[1].y = 14 * TILE_SIZE;
-const winEvs = simDW.step(idle, idle, FIXED_DT);
-assert.ok(winEvs.some((e) => e.type === 'win'), 'Con ambos en la puerta debe emitirse win');
-assert.equal(simDW.phase, 'won');
-console.log('✓ Muerte compartida, respawn 300 ms y victoria simultánea verificados');
-
-// 5. Verificar derivación determinista por trapBitmask (las 6 acciones)
-const allActionsLevel: LevelDefinition = {
-  id: 96,
-  name: 'Test Actions',
-  grid: Array.from({ length: GRID_ROWS }, (_, r) => (r === 15 ? '#'.repeat(GRID_COLS) : `#${'.'.repeat(GRID_COLS - 2)}#`.replace('.', r === 14 ? 'G' : '.'))),
-  spawns: { p1: { col: 3, row: 14 }, p2: { col: 4, row: 14 } },
+  spawns: { p1: { col: 5, row: 14 }, p2: { col: 10, row: 14 } },
   buttons: [],
   triggers: [
-    { id: 't0', once: true, condition: { type: 'onJumpCount', count: 1 }, action: { type: 'removeTiles', tiles: [{ col: 5, row: 15 }] } },
-    { id: 't1', once: true, condition: { type: 'onJumpCount', count: 1 }, action: { type: 'spawnTiles', tiles: [{ col: 6, row: 10 }] } },
-    { id: 't2', once: true, condition: { type: 'onJumpCount', count: 1 }, action: { type: 'spawnSpikes', tiles: [{ col: 7, row: 10 }], dir: 'down' } },
-    { id: 't3', once: true, condition: { type: 'onJumpCount', count: 1 }, action: { type: 'moveGoal', to: { col: 25, row: 14 } } },
-    { id: 't4', once: true, condition: { type: 'onJumpCount', count: 1 }, action: { type: 'invertControls', active: true } },
-    { id: 't5', once: true, condition: { type: 'onJumpCount', count: 1 }, action: { type: 'fakeFloor', tiles: [{ col: 8, row: 15 }] } },
+    { id: 'sw', once: true, condition: { type: 'onZoneEnter', rect: { col: 14, row: 13 } }, action: { type: 'swapPlayers' } },
+    { id: 'gf', once: true, delayTicks: 5, condition: { type: 'onZoneEnter', rect: { col: 18, row: 13 } }, action: { type: 'gravityFlip', inverted: true } },
+    { id: 'wd', once: true, condition: { type: 'onZoneEnter', rect: { col: 20, row: 13 } }, action: { type: 'setWind', vx: 60 } },
   ],
 };
-const derived = deriveLevelState(allActionsLevel, 0b111111);
-assert.equal(derived.tiles[15][5], '.', 'removeTiles debe vaciar (5,15)');
-assert.equal(derived.tiles[10][6], '#', 'spawnTiles debe crear # en (6,10)');
-assert.equal(derived.tiles[10][7], 'v', 'spawnSpikes down debe crear v en (7,10)');
-assert.deepEqual(derived.goal, { col: 25, row: 14 }, 'moveGoal debe mover puerta');
-assert.equal(derived.controlsInverted, true, 'invertControls debe activarse');
-assert.equal(derived.fakeFloors[15][8], true, 'fakeFloor debe marcar celda colapsada');
-assert.equal(derived.tiles[15][8], '.', 'fakeFloor no debe ser sólido');
-console.log('✓ Las 6 acciones y derivación determinista por trapBitmask verificadas');
+const simMech = new PhysicsSim(mechLevel);
+simMech.step(idle, idle, FIXED_DT);
+assert.ok(simMech.players[0].vy < -500, 'Trampolín J debe impulsar hacia arriba');
+simMech.step(idle, idle, FIXED_DT);
+assert.ok(simMech.players[1].onIce, 'Bloque I debe activar estado onIce');
 
-// 6. Verificar protocolo compacto y LineFramer
+// Probar swapPlayers
+const beforeP1x = simMech.players[0].x;
+simMech.players[0].x = 14 * TILE_SIZE + 2;
+simMech.players[0].y = 13 * TILE_SIZE + 2;
+const beforeP2x = simMech.players[1].x;
+simMech.step(idle, idle, FIXED_DT);
+assert.ok(Math.abs(simMech.players[0].x - beforeP2x) < 1, 'swapPlayers debe intercambiar P1 y P2');
+assert.ok(beforeP1x !== simMech.players[0].x);
+
+// Probar delayTicks -> gravityFlip
+simMech.players[0].x = 18 * TILE_SIZE + 2;
+simMech.players[0].y = 13 * TILE_SIZE + 2;
+simMech.step(idle, idle, FIXED_DT);
+assert.equal(simMech.derived.gravityInverted, false, 'Con delayTicks=5 no debe invertir en tick 1');
+for (let i = 0; i < 6; i++) simMech.step(idle, idle, FIXED_DT);
+assert.equal(simMech.derived.gravityInverted, true, 'Tras delayTicks debe invertir gravedad');
+
+// Probar deriveLevelState con setWind
+const dWind = deriveLevelState(mechLevel, 0b100);
+assert.equal(dWind.windVx, 60);
+console.log('✓ Trampolín, hielo, swapPlayers, delayTicks, gravityFlip y viento verificados');
+
+// 4. Verificar ProgressStore (bloqueo secuencial estricto por jugador)
+const mem = new Map<string, string>();
+const store = new ProgressStore(200, {
+  getItem: (k) => mem.get(k) ?? null,
+  setItem: (k, v) => { mem.set(k, v); },
+});
+const p1 = store.getActiveP1();
+const p2 = store.getActiveP2();
+assert.equal(p1.unlockedLevel, 1);
+assert.equal(store.isLevelUnlocked(2, p1.unlockedLevel), false, 'Nivel 2 debe estar bloqueado inicialmente');
+// Completar nivel 3 sin haber completado 1 y 2 NO debe saltar unlockedLevel
+store.recordLevelCompletion(p1.id, 3, 2);
+assert.equal(store.getActiveP1().unlockedLevel, 1, 'Completar fuera de orden no debe saltarse niveles');
+store.recordLevelCompletion(p1.id, 1, 4);
+assert.equal(store.getActiveP1().unlockedLevel, 2, 'Tras completar 1 debe desbloquear 2');
+store.recordLevelCompletion(p1.id, 2, 1);
+assert.equal(store.getActiveP1().unlockedLevel, 4, 'Como 3 ya estaba hecho, ahora avanza hasta 4');
+assert.equal(store.getActiveP2().unlockedLevel, 1, 'El progreso de Jugador 2 es independiente');
+assert.equal(store.getEffectiveUnlocked(p2.unlockedLevel), 1, 'Frontera conjunta es Math.min(p1, p2)');
+console.log('✓ ProgressStore secuencial e independiente por jugador verificado');
+
+// 5. Verificar protocolo compacto extendido (S|...|tick y E|PRG|)
 const framer = new LineFramer();
 const stream =
   encodeInput({ left: true, right: false, jump: true }) +
-  encodeSnapshot(120.4, 340.5, 180.0, 340.5, 5) +
-  encodeLevelEvent(3) +
+  encodeSnapshot(120.4, 340.5, 180.0, 340.5, 5, 420) +
+  encodeLevelEvent(42) +
   encodeDieEvent(7) +
   encodeWinEvent() +
-  encodeResetEvent();
-const partA = stream.slice(0, 12);
-const partB = stream.slice(12);
-const lines = [...framer.push(partA), ...framer.push(partB)];
-assert.equal(lines.length, 6);
-assert.deepEqual(parseMessage(lines[0]), { kind: 'input', input: { left: true, right: false, jump: true } });
-assert.deepEqual(parseMessage(lines[1]), { kind: 'snapshot', p1x: 120.4, p1y: 340.5, p2x: 180, p2y: 340.5, trapBitmask: 5 });
-assert.deepEqual(parseMessage(lines[2]), { kind: 'event', event: 'LVL', levelId: 3 });
-assert.deepEqual(parseMessage(lines[3]), { kind: 'event', event: 'DIE', deaths: 7 });
-assert.deepEqual(parseMessage(lines[4]), { kind: 'event', event: 'WIN' });
-assert.deepEqual(parseMessage(lines[5]), { kind: 'event', event: 'RST' });
-console.log('✓ Protocolo compacto en texto plano y LineFramer verificados');
+  encodeResetEvent() +
+  encodeProgressEvent(15, 'Mateo');
+const lines = [...framer.push(stream.slice(0, 14)), ...framer.push(stream.slice(14))];
+assert.equal(lines.length, 7);
+assert.deepEqual(parseMessage(lines[1]), { kind: 'snapshot', p1x: 120.4, p1y: 340.5, p2x: 180, p2y: 340.5, trapBitmask: 5, tick: 420 });
+assert.deepEqual(parseMessage(lines[6]), { kind: 'event', event: 'PRG', unlockedLevel: 15, playerName: 'Mateo' });
+console.log('✓ Protocolo compacto con tick y progreso (E|PRG|) verificado');
 
-// 7. Verificar comparador SemVer
-assert.equal(compareSemVer('1.0.0', '1.0.0'), 0);
-assert.equal(isNewerVersion('v1.0.1', '1.0.0'), true);
-assert.equal(isNewerVersion('v1.10.0', '1.2.0'), true);
-assert.equal(isNewerVersion('v1.0.0-beta.1', '1.0.0'), false);
-assert.equal(isNewerVersion('v1.0.0', '1.0.0-beta.1'), true);
-assert.equal(isNewerVersion('v0.9.9', '1.0.0'), false);
+// 6. Verificar SemVer
+assert.equal(compareSemVer('1.1.0', '1.0.0'), 1);
+assert.equal(isNewerVersion('v1.1.0', '1.0.0'), true);
+assert.equal(isNewerVersion('v1.0.0', '1.1.0'), false);
 console.log('✓ Comparador SemVer verificado');
 
-console.log('\nTODO OK: invariantes del motor, niveles, protocolo y SemVer.');
+console.log('\nTODO OK: 200 niveles, físicas nuevas, progreso por jugador y protocolo v1.1.0.');

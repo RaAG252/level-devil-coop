@@ -4,9 +4,13 @@ import {
   TILE_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  getLaserBounds,
+  getLaserPhase,
+  getMovingEntityBounds,
   type LevelDefinition,
   type TileChar,
 } from '../levels/LevelSchema.ts';
+import { getThemeMeta, type ThemePalette } from '../levels/Themes.ts';
 import type { DerivedLevelState } from './TriggerEngine.ts';
 import type { TouchControls } from '../input/TouchControls.ts';
 import type { InputState } from '../input/InputTypes.ts';
@@ -40,6 +44,8 @@ export interface Particle {
 export interface RenderSnapshot {
   level: LevelDefinition;
   derived: DerivedLevelState;
+  trapBitmask: number;
+  simTick: number;
   players: [RenderPlayer, RenderPlayer];
   buttonPressed: Readonly<Record<string, boolean>>;
   deaths: number;
@@ -48,21 +54,12 @@ export interface RenderSnapshot {
   touchInput?: InputState;
 }
 
-const COLORS = {
-  outerBg: '#161311',
-  worldBg: '#f4ead5',
-  worldGrid: 'rgba(35, 31, 30, 0.045)',
-  solid: '#231f1e',
-  solidEdge: '#3b3432',
-  spike: '#d62828',
-  spikeDark: '#1b1716',
+const FIXED_COLORS = {
   buttonBase: '#3f3834',
   buttonCap: '#f59e0b',
   buttonCapPressed: '#10b981',
   p1: '#e63946',
   p2: '#2563eb',
-  doorFrame: '#1f1b19',
-  doorInside: '#4b4039',
   doorReady: '#f59e0b',
   doorWin: '#10b981',
 };
@@ -98,7 +95,7 @@ export class Renderer {
   }
 
   public spawnDeathBurst(x: number, y: number, playerId: 0 | 1): void {
-    const color = playerId === 0 ? COLORS.p1 : COLORS.p2;
+    const color = playerId === 0 ? FIXED_COLORS.p1 : FIXED_COLORS.p2;
     for (let i = 0; i < 22; i++) {
       const angle = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.35;
       const speed = 75 + Math.random() * 240;
@@ -114,26 +111,6 @@ export class Renderer {
       });
     }
     this.triggerShake(8, 0.22);
-  }
-
-  public spawnTrapBurst(col: number, row: number): void {
-    const cx = col * TILE_SIZE + TILE_SIZE * 0.5;
-    const cy = row * TILE_SIZE + TILE_SIZE * 0.5;
-    for (let i = 0; i < 6; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 40 + Math.random() * 90;
-      this.particles.push({
-        x: cx,
-        y: cy,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 30,
-        size: 3 + Math.random() * 3,
-        color: COLORS.solidEdge,
-        life: 0.24,
-        maxLife: 0.24,
-      });
-    }
-    this.triggerShake(3.5, 0.1);
   }
 
   public triggerShake(strength: number, duration: number): void {
@@ -163,13 +140,16 @@ export class Renderer {
 
   public render(snap: RenderSnapshot): void {
     const ctx = this.ctx;
+    const theme = getThemeMeta(snap.level.themeId);
+    const pal = theme.palette;
+
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // Fondo exterior (letterbox)
-    ctx.fillStyle = COLORS.outerBg;
+    // Fondo exterior temático
+    ctx.fillStyle = pal.outerBg;
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    // Escala 16:9 centrada manteniendo nitidez
+    // Escala 16:9 centrada
     const scale = Math.min(this.viewW / WORLD_WIDTH, this.viewH / WORLD_HEIGHT);
     const offsetX = Math.floor((this.viewW - WORLD_WIDTH * scale) * 0.5);
     const offsetY = Math.floor((this.viewH - WORLD_HEIGHT * scale) * 0.5);
@@ -181,12 +161,12 @@ export class Renderer {
     ctx.translate(offsetX + shakeX * scale, offsetY + shakeY * scale);
     ctx.scale(scale, scale);
 
-    // Lienzo de juego
-    ctx.fillStyle = snap.derived.controlsInverted ? '#e9dfee' : COLORS.worldBg;
+    // Fondo del nivel
+    ctx.fillStyle = snap.derived.controlsInverted ? pal.worldBgInverted : pal.worldBg;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
     // Rejilla sutil
-    ctx.strokeStyle = COLORS.worldGrid;
+    ctx.strokeStyle = pal.worldGrid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let c = 1; c < GRID_COLS; c++) {
@@ -199,44 +179,85 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // Título sutil del nivel dentro del escenario
+    // Efecto visual de viento
+    if (Math.abs(snap.derived.windVx) > 1) {
+      this.drawWindLines(ctx, snap.derived.windVx, snap.timeS);
+    }
+
+    // Título e indicadores sutiles de estado
     ctx.save();
-    ctx.fillStyle = 'rgba(35, 31, 30, 0.22)';
+    ctx.fillStyle = pal.titleColor;
     ctx.font = '800 18px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(snap.level.name.toUpperCase(), WORLD_WIDTH * 0.5, 62);
     if (snap.level.subtitle) {
       ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = 'rgba(35, 31, 30, 0.34)';
+      ctx.fillStyle = pal.subtitleColor;
       ctx.fillText(snap.level.subtitle, WORLD_WIDTH * 0.5, 81);
     }
+    let badgeY = 104;
     if (snap.derived.controlsInverted) {
       const pulse = 0.72 + Math.sin(snap.timeS * 8) * 0.28;
       ctx.fillStyle = `rgba(124, 58, 237, ${pulse.toFixed(2)})`;
-      ctx.font = '900 15px system-ui, -apple-system, sans-serif';
-      ctx.fillText('⇄ CONTROLES INVERTIDOS', WORLD_WIDTH * 0.5, 108);
+      ctx.font = '900 14px system-ui, -apple-system, sans-serif';
+      ctx.fillText('⇄ CONTROLES INVERTIDOS', WORLD_WIDTH * 0.5, badgeY);
+      badgeY += 18;
+    }
+    if (snap.derived.gravityInverted) {
+      const pulse = 0.75 + Math.sin(snap.timeS * 7) * 0.25;
+      ctx.fillStyle = `rgba(168, 85, 247, ${pulse.toFixed(2)})`;
+      ctx.font = '900 14px system-ui, -apple-system, sans-serif';
+      ctx.fillText('⇅ GRAVEDAD INVERTIDA', WORLD_WIDTH * 0.5, badgeY);
+      badgeY += 18;
+    }
+    if (Math.abs(snap.derived.windVx) > 1) {
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.78)';
+      ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText(snap.derived.windVx > 0 ? '💨 VIENTO →' : '← VIENTO 💨', WORLD_WIDTH * 0.5, badgeY);
     }
     ctx.restore();
 
     // Puerta meta
     const insideCount = (snap.players[0].inGoal ? 1 : 0) + (snap.players[1].inGoal ? 1 : 0);
-    this.drawGoal(ctx, snap.derived.goal.col, snap.derived.goal.row, insideCount, snap.timeS);
+    this.drawGoal(ctx, snap.derived.goal.col, snap.derived.goal.row, insideCount, snap.timeS, pal);
 
-    // Tiles del mapa (sólidos, pinchos, botones y suelos falsos colapsados)
+    // Tiles del mapa
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const ch = snap.derived.tiles[r][c];
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
         if (snap.derived.fakeFloors[r][c]) {
-          this.drawFakeFloor(ctx, x, y);
+          this.drawFakeFloor(ctx, x, y, pal);
           continue;
         }
         if (ch === '#') {
-          this.drawSolidTile(ctx, x, y);
+          this.drawSolidTile(ctx, x, y, pal);
+        } else if (ch === 'I') {
+          this.drawIceTile(ctx, x, y);
+        } else if (ch === 'J') {
+          this.drawBounceTile(ctx, x, y, pal);
         } else if (ch === '^' || ch === 'v' || ch === '<' || ch === '>') {
-          this.drawSpikeTile(ctx, x, y, ch);
+          this.drawSpikeTile(ctx, x, y, ch, pal);
         }
+      }
+    }
+
+    // Láseres intermitentes
+    for (const laser of snap.level.lasers ?? []) {
+      const phase = getLaserPhase(laser, snap.simTick);
+      const b = getLaserBounds(laser);
+      this.drawLaser(ctx, b.x, b.y, b.w, b.h, laser.orientation, phase, snap.timeS);
+    }
+
+    // Entidades móviles (plataformas y sierras)
+    for (const ent of snap.level.movingEntities ?? []) {
+      if (ent.triggerBit !== undefined && (snap.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
+      const b = getMovingEntityBounds(ent, snap.simTick);
+      if (ent.kind === 'platform') {
+        this.drawMovingPlatform(ctx, b.x, b.y, b.w, b.h, pal);
+      } else {
+        this.drawSaw(ctx, b.x + b.w * 0.5, b.y + b.h * 0.5, Math.min(b.w, b.h) * 0.48, snap.timeS, pal);
       }
     }
 
@@ -249,7 +270,7 @@ export class Renderer {
     // Jugadores
     for (const p of snap.players) {
       if (p.alive) {
-        this.drawPlayer(ctx, p);
+        this.drawPlayer(ctx, p, snap.derived.gravityInverted);
       }
     }
 
@@ -264,32 +285,180 @@ export class Renderer {
 
     ctx.restore();
 
-    // Controles táctiles en pantalla (coordenadas reales del viewport)
     if (snap.touchControls && snap.touchControls.isEnabled()) {
       this.drawTouchControls(ctx, snap.touchControls, snap.touchInput);
     }
   }
 
-  private drawSolidTile(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    ctx.fillStyle = COLORS.solid;
+  private drawWindLines(ctx: CanvasRenderingContext2D, windVx: number, timeS: number): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.lineWidth = 2;
+    const dir = windVx > 0 ? 1 : -1;
+    for (let i = 0; i < 12; i++) {
+      const y = 60 + i * 38;
+      const offset = ((timeS * (180 + Math.abs(windVx) * 1.4) + i * 97) % WORLD_WIDTH);
+      const x = dir === 1 ? offset : WORLD_WIDTH - offset;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + dir * 42, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawSolidTile(ctx: CanvasRenderingContext2D, x: number, y: number, pal: ThemePalette): void {
+    ctx.fillStyle = pal.solid;
     ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-    ctx.fillStyle = COLORS.solidEdge;
+    ctx.fillStyle = pal.solidEdge;
     ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, 3);
   }
 
-  private drawFakeFloor(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  private drawIceTile(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, 6);
+    ctx.strokeStyle = '#0369a1';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 0.75, y + 0.75, TILE_SIZE - 1.5, TILE_SIZE - 1.5);
+  }
+
+  private drawBounceTile(ctx: CanvasRenderingContext2D, x: number, y: number, pal: ThemePalette): void {
+    ctx.fillStyle = pal.solid;
+    ctx.fillRect(x, y + 8, TILE_SIZE, TILE_SIZE - 8);
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, TILE_SIZE - 4, 9, 3);
+    ctx.fill();
+    ctx.fillStyle = '#bbf7d0';
+    ctx.fillRect(x + 6, y + 4, TILE_SIZE - 12, 3);
+  }
+
+  private drawMovingPlatform(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pal: ThemePalette
+  ): void {
+    ctx.fillStyle = pal.solid;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fill();
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(x + 4, y + 3, w - 8, 4);
+  }
+
+  private drawSaw(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    timeS: number,
+    pal: ThemePalette
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(timeS * 8);
+    const teeth = 10;
+    ctx.fillStyle = pal.spikeDark;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const ang = (Math.PI * i) / teeth;
+      const rad = i % 2 === 0 ? r + 3 : r * 0.68;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = pal.spike;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef2f2';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawLaser(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    orientation: 'h' | 'v',
+    phase: 'off' | 'charging' | 'on',
+    timeS: number
+  ): void {
+    // Emisores en ambos extremos
+    ctx.fillStyle = '#1f1b24';
+    if (orientation === 'h') {
+      ctx.fillRect(x - 3, y - 3, 6, h + 6);
+      ctx.fillRect(x + w - 3, y - 3, 6, h + 6);
+    } else {
+      ctx.fillRect(x - 3, y - 3, w + 6, 6);
+      ctx.fillRect(x - 3, y + h - 3, w + 6, 6);
+    }
+
+    if (phase === 'charging') {
+      const blink = Math.sin(timeS * 34) > 0;
+      if (blink) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(236, 72, 153, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        if (orientation === 'h') {
+          ctx.moveTo(x, y + h * 0.5);
+          ctx.lineTo(x + w, y + h * 0.5);
+        } else {
+          ctx.moveTo(x + w * 0.5, y);
+          ctx.lineTo(x + w * 0.5, y + h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (phase === 'on') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(236, 72, 153, 0.35)';
+      ctx.fillRect(x - (orientation === 'v' ? 3 : 0), y - (orientation === 'h' ? 3 : 0), w + (orientation === 'v' ? 6 : 0), h + (orientation === 'h' ? 6 : 0));
+      ctx.fillStyle = '#ec4899';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#fdf2f8';
+      if (orientation === 'h') ctx.fillRect(x, y + 3, w, h - 6);
+      else ctx.fillRect(x + 3, y, w - 6, h);
+      ctx.restore();
+    }
+  }
+
+  private drawFakeFloor(ctx: CanvasRenderingContext2D, x: number, y: number, pal: ThemePalette): void {
     ctx.save();
     ctx.globalAlpha = 0.35;
-    ctx.strokeStyle = COLORS.solid;
+    ctx.strokeStyle = pal.solid;
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
     ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
     ctx.restore();
   }
 
-  private drawSpikeTile(ctx: CanvasRenderingContext2D, x: number, y: number, dir: TileChar): void {
+  private drawSpikeTile(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    dir: TileChar,
+    pal: ThemePalette
+  ): void {
     ctx.save();
-    ctx.fillStyle = COLORS.spikeDark;
+    ctx.fillStyle = pal.spikeDark;
     const drawTri = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) => {
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -302,25 +471,25 @@ export class Renderer {
     if (dir === '^') {
       drawTri(x, y + TILE_SIZE, x + half * 0.5, y + 4, x + half, y + TILE_SIZE);
       drawTri(x + half, y + TILE_SIZE, x + half * 1.5, y + 4, x + TILE_SIZE, y + TILE_SIZE);
-      ctx.fillStyle = COLORS.spike;
+      ctx.fillStyle = pal.spike;
       drawTri(x + 3, y + TILE_SIZE, x + half * 0.5, y + 10, x + half - 3, y + TILE_SIZE);
       drawTri(x + half + 3, y + TILE_SIZE, x + half * 1.5, y + 10, x + TILE_SIZE - 3, y + TILE_SIZE);
     } else if (dir === 'v') {
       drawTri(x, y, x + half * 0.5, y + TILE_SIZE - 4, x + half, y);
       drawTri(x + half, y, x + half * 1.5, y + TILE_SIZE - 4, x + TILE_SIZE, y);
-      ctx.fillStyle = COLORS.spike;
+      ctx.fillStyle = pal.spike;
       drawTri(x + 3, y, x + half * 0.5, y + TILE_SIZE - 10, x + half - 3, y);
       drawTri(x + half + 3, y, x + half * 1.5, y + TILE_SIZE - 10, x + TILE_SIZE - 3, y);
     } else if (dir === '<') {
       drawTri(x + TILE_SIZE, y, x + 4, y + half * 0.5, x + TILE_SIZE, y + half);
       drawTri(x + TILE_SIZE, y + half, x + 4, y + half * 1.5, x + TILE_SIZE, y + TILE_SIZE);
-      ctx.fillStyle = COLORS.spike;
+      ctx.fillStyle = pal.spike;
       drawTri(x + TILE_SIZE, y + 3, x + 10, y + half * 0.5, x + TILE_SIZE, y + half - 3);
       drawTri(x + TILE_SIZE, y + half + 3, x + 10, y + half * 1.5, x + TILE_SIZE, y + TILE_SIZE - 3);
     } else {
       drawTri(x, y, x + TILE_SIZE - 4, y + half * 0.5, x, y + half);
       drawTri(x, y + half, x + TILE_SIZE - 4, y + half * 1.5, x, y + TILE_SIZE);
-      ctx.fillStyle = COLORS.spike;
+      ctx.fillStyle = pal.spike;
       drawTri(x, y + 3, x + TILE_SIZE - 10, y + half * 0.5, x, y + half - 3);
       drawTri(x, y + half + 3, x + TILE_SIZE - 10, y + half * 1.5, x, y + TILE_SIZE - 3);
     }
@@ -329,9 +498,9 @@ export class Renderer {
 
   private drawButton(ctx: CanvasRenderingContext2D, x: number, y: number, pressed: boolean): void {
     const capH = pressed ? 4 : 9;
-    ctx.fillStyle = pressed ? COLORS.buttonCapPressed : COLORS.buttonCap;
+    ctx.fillStyle = pressed ? FIXED_COLORS.buttonCapPressed : FIXED_COLORS.buttonCap;
     ctx.fillRect(x + 4, y + TILE_SIZE - 5 - capH, TILE_SIZE - 8, capH);
-    ctx.fillStyle = COLORS.buttonBase;
+    ctx.fillStyle = FIXED_COLORS.buttonBase;
     ctx.fillRect(x + 1, y + TILE_SIZE - 5, TILE_SIZE - 2, 5);
   }
 
@@ -340,54 +509,52 @@ export class Renderer {
     col: number,
     row: number,
     insideCount: number,
-    timeS: number
+    timeS: number,
+    pal: ThemePalette
   ): void {
     const x = col * TILE_SIZE;
     const w = TILE_SIZE;
     const h = 44;
     const y = (row + 1) * TILE_SIZE - h;
 
-    ctx.fillStyle = COLORS.doorFrame;
+    ctx.fillStyle = pal.doorFrame;
     ctx.beginPath();
     ctx.roundRect(x - 2, y - 4, w + 4, h + 4, [10, 10, 0, 0]);
     ctx.fill();
 
-    ctx.fillStyle = insideCount === 2 ? COLORS.doorWin : insideCount === 1 ? COLORS.doorReady : COLORS.doorInside;
+    ctx.fillStyle =
+      insideCount === 2 ? FIXED_COLORS.doorWin : insideCount === 1 ? FIXED_COLORS.doorReady : pal.doorInside;
     ctx.beginPath();
     ctx.roundRect(x + 2, y + 1, w - 4, h - 1, [7, 7, 0, 0]);
     ctx.fill();
 
-    // Pomo
     ctx.fillStyle = '#fef3c7';
     ctx.beginPath();
     ctx.arc(x + w - 8, y + h * 0.55, 2.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Indicador flotante 0/2, 1/2, 2/2
     const bob = Math.sin(timeS * 4) * 2.5;
-    ctx.fillStyle = insideCount === 2 ? COLORS.doorWin : COLORS.solid;
+    ctx.fillStyle = insideCount === 2 ? FIXED_COLORS.doorWin : pal.solid;
     ctx.font = '800 11px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(`${insideCount}/2`, x + w * 0.5, y - 10 + bob);
   }
 
-  private drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer): void {
+  private drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, gravityInverted: boolean): void {
     const cx = p.x + p.w * 0.5;
-    const by = p.y + p.h;
+    const by = gravityInverted ? p.y : p.y + p.h;
     const dw = p.w * p.squashX;
     const dh = p.h * p.squashY;
     const x = cx - dw * 0.5;
-    const y = by - dh;
+    const y = gravityInverted ? by : by - dh;
 
     ctx.save();
-    // Sombra sutil bajo el personaje
     ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
     ctx.beginPath();
-    ctx.ellipse(cx, by + 1, dw * 0.45, 2.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, gravityInverted ? by - 1 : by + 1, dw * 0.45, 2.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Cuerpo principal
-    ctx.fillStyle = p.id === 0 ? COLORS.p1 : COLORS.p2;
+    ctx.fillStyle = p.id === 0 ? FIXED_COLORS.p1 : FIXED_COLORS.p2;
     ctx.strokeStyle = '#181412';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -395,10 +562,9 @@ export class Renderer {
     ctx.fill();
     ctx.stroke();
 
-    // Ojos expresivos mirando hacia dirección de movimiento
     const lookX = Math.max(-1, Math.min(1, p.vx !== 0 ? p.vx / 140 : p.facing * 0.65));
     const lookY = Math.max(-1, Math.min(1, p.vy / 360));
-    const eyeY = y + dh * 0.34;
+    const eyeY = gravityInverted ? y + dh * 0.66 : y + dh * 0.34;
     const eyeSep = dw * 0.22;
     const eyeR = 3.6;
 
@@ -415,12 +581,11 @@ export class Renderer {
       ctx.fill();
     }
 
-    // Mini etiqueta P1 / P2 si está en la puerta o siempre muy discreta
     if (p.inGoal) {
       ctx.fillStyle = '#10b981';
       ctx.font = '800 10px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('OK', cx, y - 5);
+      ctx.fillText('OK', cx, gravityInverted ? y + dh + 11 : y - 5);
     }
 
     ctx.restore();

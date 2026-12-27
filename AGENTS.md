@@ -26,14 +26,17 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 
 ## 3. Niveles 100 % declarativos (`src/levels/`)
 - **PROHIBIDO** hardcodear trampas, posiciones o reglas de un nivel concreto dentro de `PhysicsSim.ts`, `TriggerEngine.ts` o `Renderer.ts`.
+- **Volumen y temáticas:** `200` niveles (`theme1_dungeon.json` .. `theme5_inferno.json`), **5 temáticas × 40 niveles** (`dungeon` 1–40, `factory` 41–80, `ice` 81–120, `gravity` 121–160, `inferno` 161–200).
 - Cada nivel es un JSON tipado validado contra `LevelSchema.ts` con:
-  - `id` (entero único), `name` (string), `grid` (exactamente 18 filas × 32 columnas).
-  - Caracteres permitidos en `grid`: `.` (aire), `#` (sólido), `^` `v` `<` `>` (pinchos), `B` (botón), `G` (puerta inicial).
-  - `spawns`: `{ p1: { col, row }, p2: { col, row } }` en celdas transitables.
-  - `buttons`: lista opcional `{ id, col, row }` mapeando cada `B` de `grid`.
-  - `triggers`: máximo **30** reglas por nivel (cada regla ocupa 1 bit en `trapBitmask` de 32 bits con signo).
-- **Condiciones soportadas:** `onZoneEnter`, `onButtonPress`, `onButtonRelease`, `onBothNearGoal`, `onJumpCount`.
-- **Acciones soportadas:** `removeTiles`, `spawnTiles`, `spawnSpikes`, `moveGoal`, `invertControls`, `fakeFloor`.
+  - `id` (`1..200`), `themeId`, `name`, `grid` (18×32).
+  - Caracteres permitidos en `grid`: `.` (aire), `#` (sólido), `I` (hielo resbaladizo), `J` (trampolín), `^` `v` `<` `>` (pinchos), `B` (botón), `G` (puerta inicial).
+  - `movingEntities`: plataformas móviles (`platform`) y sierras (`saw`) deterministas por `tick`.
+  - `lasers`: rayos horizontales/verticales cíclicos con aviso `charging`.
+  - `triggers`: máximo **30** reglas por nivel (cada regla ocupa 1 bit en `trapBitmask` de 32 bits), con `delayTicks` opcional.
+- **Condiciones soportadas:** `onZoneEnter`, `onButtonPress`, `onButtonRelease`, `onBothNearGoal`, `onJumpCount`, `onPlayersStacked`, `onPlayerSeparated`.
+- **Acciones soportadas:** `removeTiles`, `spawnTiles`, `spawnSpikes`, `moveGoal`, `invertControls`, `fakeFloor`, `gravityFlip`, `swapPlayers`, `setWind`.
+- **Progreso secuencial por jugador (`src/storage/ProgressStore.ts`):** los perfiles se persisten en `localStorage`; ningún nivel `N` es accesible sin haber completado `N - 1`. En cooperativo se respeta la frontera común `Math.min(p1Unlocked, p2Unlocked)`.
+- **Flujo de pantallas obligatorio:** Portada (`Jugar`) → Opciones de juego → Partida con HUD limpio y botón de tres rayas (`☰`, sin selector directo de nivel) → `Niveles` → Temáticas (5) → Cajitas (40 por temática).
 - **Determinismo compartido:** `deriveLevelState(level, trapBitmask)` debe ser una función pura reutilizada por Host e Invitado para reconstruir exactamente el mismo mapa de bloques, pinchos, `fakeFloor`, posición de puerta e inversión de controles.
 - **Alturas de salto de referencia (al diseñar nuevos niveles):**
   - Jugador `22 × 26` px, `MOVE_SPEED = 195 px/s`, `GRAVITY = 1350 px/s²`, `JUMP_VELOCITY = -470 px/s`.
@@ -47,8 +50,8 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 - Todo transporte implementa `GameTransport.ts`.
 - **Protocolo compacto en texto plano terminado en `\n`:**
   - Invitado → Host (al cambiar input o máx. `30 Hz`): `I|<left>|<right>|<jump>\n`
-  - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>\n`
-  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>\n`, `E|WIN\n`, `E|RST\n`.
+  - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>|<tick>\n`
+  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>\n`, `E|WIN\n`, `E|RST\n`, `E|PRG|<unlockedLevel>|<name>\n`.
 - **Online (`PeerJSTransport.ts`):** WebRTC DataChannel vía PeerJS con código corto de 4 letras (`ldcoop-` como prefijo interno).
 - **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI.
 

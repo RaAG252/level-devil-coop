@@ -1,10 +1,11 @@
 :root {
   --bg-outer: #161311;
-  --bg-panel: rgba(28, 24, 22, 0.94);
-  --bg-panel-border: #3d3530;
+  --bg-panel: rgba(26, 22, 20, 0.95);
+  --bg-panel-border: #3f3631;
   --accent-p1: #e63946;
   --accent-p2: #2563eb;
   --accent-gold: #f59e0b;
+  --accent-ok: #10b981;
   --text-main: #f8f2e7;
   --text-muted: #b8aca0;
   --cream: #f4ead5;
@@ -58,7 +59,7 @@ body {
   z-index: 10;
 }
 
-/* HUD durante la partida */
+/* HUD limpio durante la partida (sin selector directo de nivel) */
 .hud-bar {
   position: fixed;
   top: max(8px, env(safe-area-inset-top));
@@ -79,12 +80,35 @@ body {
   pointer-events: auto;
 }
 
+.hamburger-btn {
+  appearance: none;
+  width: 40px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 234, 213, 0.28);
+  background: rgba(24, 20, 18, 0.88);
+  color: var(--cream);
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+}
+
+.hamburger-btn:active {
+  transform: scale(0.94);
+  background: rgba(55, 47, 43, 0.94);
+}
+
 .hud-pill {
-  background: rgba(24, 20, 18, 0.82);
+  background: rgba(24, 20, 18, 0.84);
   border: 1px solid rgba(244, 234, 213, 0.16);
   color: var(--text-main);
   border-radius: 999px;
-  padding: 5px 12px;
+  padding: 6px 12px;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -109,7 +133,7 @@ body {
 .hud-btn {
   appearance: none;
   border: 1px solid rgba(244, 234, 213, 0.22);
-  background: rgba(24, 20, 18, 0.82);
+  background: rgba(24, 20, 18, 0.84);
   color: var(--text-main);
   border-radius: 10px;
   padding: 6px 11px;
@@ -121,7 +145,6 @@ body {
 
 .hud-btn:active {
   transform: scale(0.95);
-  background: rgba(55, 47, 43, 0.92);
 }
 
 .hud-btn.active {
@@ -129,19 +152,7 @@ body {
   color: var(--accent-gold);
 }
 
-.hud-select {
-  background: rgba(24, 20, 18, 0.86);
-  border: 1px solid rgba(244, 234, 213, 0.22);
-  color: var(--text-main);
-  border-radius: 10px;
-  padding: 5px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  outline: none;
-  cursor: pointer;
-}
-
-/* Overlay / Menú principal */
+/* Overlays */
 .overlay-backdrop {
   position: fixed;
   inset: 0;
@@ -149,23 +160,61 @@ body {
   align-items: center;
   justify-content: center;
   padding: 14px;
-  background: radial-gradient(circle at 50% 35%, rgba(35, 31, 30, 0.72), rgba(14, 11, 10, 0.88));
+  background: radial-gradient(circle at 50% 35%, rgba(30, 26, 24, 0.62), rgba(12, 10, 9, 0.86));
   pointer-events: auto;
   z-index: 25;
 }
 
+/* Pantalla inicial (solo botón Jugar) */
+.splash-card {
+  width: min(460px, 100%);
+  background: var(--bg-panel);
+  border: 2px solid var(--bg-panel-border);
+  border-radius: 22px;
+  padding: 28px 26px 24px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.splash-title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--cream);
+}
+
+.splash-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.splash-play-btn {
+  width: min(260px, 100%);
+  padding: 16px 28px;
+  font-size: 21px;
+  border-radius: 16px;
+  letter-spacing: 0.03em;
+  box-shadow: 0 10px 28px rgba(230, 57, 70, 0.4);
+}
+
 .menu-card {
-  width: min(560px, 100%);
+  width: min(620px, 100%);
   max-height: calc(100dvh - 28px);
   overflow-y: auto;
   background: var(--bg-panel);
   border: 2px solid var(--bg-panel-border);
   border-radius: 18px;
   padding: 18px 22px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .title-row {
@@ -185,13 +234,13 @@ body {
 .brand-dots {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .brand-dot {
-  width: 18px;
-  height: 22px;
-  border-radius: 5px;
+  width: 22px;
+  height: 26px;
+  border-radius: 6px;
   position: relative;
   border: 2px solid #0f0d0c;
 }
@@ -208,7 +257,7 @@ body {
 .brand-dot::after {
   content: '';
   position: absolute;
-  top: 6px;
+  top: 7px;
   width: 4px;
   height: 5px;
   border-radius: 1px;
@@ -216,16 +265,16 @@ body {
 }
 
 .brand-dot::before {
-  left: 3px;
+  left: 4px;
 }
 
 .brand-dot::after {
-  right: 3px;
+  right: 4px;
 }
 
 .game-title {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 900;
   letter-spacing: -0.02em;
   color: var(--cream);
@@ -238,8 +287,8 @@ body {
 }
 
 .version-badge {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 800;
   color: var(--accent-gold);
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.35);
@@ -247,17 +296,63 @@ body {
   padding: 4px 10px;
 }
 
+/* Perfiles de jugador */
+.profiles-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+  background: rgba(15, 12, 11, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 9px 10px;
+}
+
+.profile-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.profile-label.p1 {
+  color: #ff8a92;
+}
+
+.profile-label.p2 {
+  color: #7da7ff;
+}
+
+.profile-select {
+  width: 100%;
+  background: #14110f;
+  border: 1px solid #4a403a;
+  color: var(--cream);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+}
+
 .menu-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 9px;
 }
 
 .btn {
   appearance: none;
   border: 2px solid transparent;
   border-radius: 12px;
-  padding: 11px 14px;
+  padding: 10px 14px;
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.01em;
@@ -280,7 +375,7 @@ body {
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -299,6 +394,11 @@ body {
   border-color: #5eead4;
 }
 
+.btn-levels {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  border-color: #fcd34d;
+}
+
 .btn-secondary {
   background: #2f2926;
   border-color: #4f453f;
@@ -310,7 +410,7 @@ body {
   border-color: #4f453f;
   color: var(--text-muted);
   font-size: 12px;
-  padding: 7px 12px;
+  padding: 6px 10px;
 }
 
 .btn-full {
@@ -321,10 +421,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding-top: 10px;
+  padding-top: 8px;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -358,7 +458,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
+}
+
+.modal-card.wide {
+  width: min(760px, 100%);
 }
 
 .modal-card h2 {
@@ -370,8 +474,140 @@ body {
 .modal-text {
   margin: 0;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.42;
   color: var(--text-muted);
+}
+
+/* Menú de tres rayas */
+.hamburger-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+/* Tarjetas de temáticas */
+.themes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.theme-card {
+  appearance: none;
+  text-align: left;
+  border-radius: 14px;
+  border: 2px solid var(--theme-accent, #555);
+  background: linear-gradient(150deg, var(--theme-soft, rgba(255, 255, 255, 0.08)), rgba(18, 15, 14, 0.92));
+  padding: 12px 14px;
+  color: var(--cream);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: transform 0.08s ease;
+}
+
+.theme-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.theme-card.locked {
+  opacity: 0.56;
+  border-color: #4b433d;
+  background: rgba(22, 19, 18, 0.85);
+}
+
+.theme-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.theme-card-title {
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.theme-card-range {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.theme-card-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.theme-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Cuadrícula de 40 cajitas */
+.levels-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.level-box {
+  appearance: none;
+  border-radius: 10px;
+  border: 2px solid #4a413b;
+  background: #2b2522;
+  color: var(--cream);
+  min-height: 48px;
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.level-box:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.level-box:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.level-box.done {
+  border-color: var(--accent-ok);
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+}
+
+.level-box.current {
+  border-color: var(--accent-gold);
+  background: rgba(245, 158, 11, 0.24);
+  color: #fef3c7;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+
+.level-box.locked {
+  opacity: 0.42;
+  border-color: #3a332e;
+  background: #1a1614;
+  color: #8c7f75;
+  cursor: not-allowed;
+}
+
+.level-box-sub {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .code-display {
@@ -473,10 +709,6 @@ body {
   cursor: pointer;
 }
 
-.device-item:active {
-  transform: scale(0.98);
-}
-
 .changelog-box {
   background: #14110f;
   border: 1px solid #3c342e;
@@ -527,7 +759,7 @@ body {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: rgba(24, 20, 18, 0.94);
+  background: rgba(24, 20, 18, 0.95);
   border: 3px solid var(--accent-gold);
   border-radius: 18px;
   padding: 20px 28px;
@@ -553,12 +785,17 @@ body {
   color: var(--cream);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .menu-grid,
-  .row-split {
+  .row-split,
+  .hamburger-list,
+  .profiles-bar {
     grid-template-columns: 1fr;
   }
-  .game-title {
-    font-size: 20px;
+  .levels-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .splash-title {
+    font-size: 26px;
   }
 }

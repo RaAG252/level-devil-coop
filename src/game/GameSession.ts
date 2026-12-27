@@ -10,12 +10,13 @@ import { deriveLevelState, type DerivedLevelState } from '../engine/TriggerEngin
 import { emptyInput, inputsEqual, mergeInputs, type InputState } from '../input/InputTypes.ts';
 import type { KeyboardControls } from '../input/KeyboardControls.ts';
 import type { TouchControls } from '../input/TouchControls.ts';
-import { LEVELS, getLevelById } from '../levels/index.ts';
+import { LEVELS, TOTAL_LEVELS, getLevelById } from '../levels/index.ts';
 import { TILE_SIZE, type LevelDefinition } from '../levels/LevelSchema.ts';
 import {
   encodeDieEvent,
   encodeInput,
   encodeLevelEvent,
+  encodeProgressEvent,
   encodeResetEvent,
   encodeSnapshot,
   encodeWinEvent,
@@ -34,6 +35,8 @@ export interface SessionHudCallbacks {
     won: boolean;
     hasNextLevel: boolean;
   }) => void;
+  onLevelWin?: (levelId: number, deaths: number, mode: SessionMode) => void;
+  onRemoteProgress?: (unlockedLevel: number, playerName: string) => void;
 }
 
 interface NetSnapshotSample {
@@ -43,6 +46,7 @@ interface NetSnapshotSample {
   p2x: number;
   p2y: number;
   trapBitmask: number;
+  tick: number;
 }
 
 const NET_SEND_INTERVAL_MS = 1000 / 30;
@@ -59,10 +63,12 @@ export class GameSession {
   private transport: GameTransport | null = null;
   private level: LevelDefinition = LEVELS[0];
   private sim: PhysicsSim = new PhysicsSim(LEVELS[0]);
+  private paused = false;
 
   // Estado para interpolación visual del Invitado (60 FPS desde snapshots 30 Hz)
   private guestDerived: DerivedLevelState = deriveLevelState(LEVELS[0], 0);
   private guestMask = 0;
+  private guestTick = 0;
   private guestDeaths = 0;
   private guestWon = false;
   private guestAlive = true;
@@ -95,7 +101,10 @@ export class GameSession {
     this.touch = touch;
     this.sfx = sfx;
     this.callbacks = callbacks;
-    this.guestRenderPlayers = [this.makeGuestPlayer(0, this.level.spawns.p1), this.makeGuestPlayer(1, this.level.spawns.p2)];
+    this.guestRenderPlayers = [
+      this.makeGuestPlayer(0, this.level.spawns.p1),
+      this.makeGuestPlayer(1, this.level.spawns.p2),
+    ];
   }
 
   private makeGuestPlayer(id: 0 | 1, spawn: { col: number; row: number }): RenderPlayer {
@@ -150,9 +159,21 @@ export class GameSession {
     return this.level.id;
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.accumulator = 0;
+  }
+
+  public sendProgress(unlockedLevel: number, playerName: string): void {
+    if (this.transport) {
+      this.transport.send(encodeProgressEvent(unlockedLevel, playerName));
+    }
+  }
+
   public startLocal(levelId = 1): void {
     this.transport = null;
     this.mode = 'local';
+    this.paused = false;
     this.level = getLevelById(levelId);
     this.sim = new PhysicsSim(this.level);
     this.remoteGuestInput = emptyInput();
@@ -161,9 +182,14 @@ export class GameSession {
     this.notifyHud();
   }
 
-  public startHost(transport: GameTransport, levelId = 1): void {
+  public startHost(
+    transport: GameTransport,
+    levelId = 1,
+    hostProgress?: { unlockedLevel: number; playerName: string }
+  ): void {
     this.transport = transport;
     this.mode = 'host';
+    this.paused = false;
     this.level = getLevelById(levelId);
     this.sim = new PhysicsSim(this.level);
     this.remoteGuestInput = emptyInput();
@@ -172,20 +198,29 @@ export class GameSession {
 
     transport.onMessage((line) => {
       const msg = parseMessage(line);
-      if (msg && msg.kind === 'input') {
+      if (!msg) return;
+      if (msg.kind === 'input') {
         this.remoteGuestInput = msg.input;
+      } else if (msg.kind === 'event' && msg.event === 'PRG') {
+        this.callbacks.onRemoteProgress?.(msg.unlockedLevel, msg.playerName);
       }
     });
 
-    // Sincronizar nivel inicial y posición inmediatamente
+    if (hostProgress) {
+      transport.send(encodeProgressEvent(hostProgress.unlockedLevel, hostProgress.playerName));
+    }
     transport.send(encodeLevelEvent(this.level.id));
     this.sendSnapshotNow();
     this.notifyHud();
   }
 
-  public startGuest(transport: GameTransport): void {
+  public startGuest(
+    transport: GameTransport,
+    guestProgress?: { unlockedLevel: number; playerName: string }
+  ): void {
     this.transport = transport;
     this.mode = 'guest';
+    this.paused = false;
     this.resetGuestState(LEVELS[0]);
     this.lastSentGuestInput = emptyInput();
     this.lastGuestSendMs = 0;
@@ -194,7 +229,7 @@ export class GameSession {
       const msg = parseMessage(line);
       if (!msg) return;
       if (msg.kind === 'snapshot') {
-        this.handleGuestSnapshot(msg.p1x, msg.p1y, msg.p2x, msg.p2y, msg.trapBitmask);
+        this.handleGuestSnapshot(msg.p1x, msg.p1y, msg.p2x, msg.p2y, msg.trapBitmask, msg.tick);
       } else if (msg.kind === 'event') {
         if (msg.event === 'LVL') {
           const nextLvl = getLevelById(msg.levelId);
@@ -210,6 +245,7 @@ export class GameSession {
           this.notifyHud();
         } else if (msg.event === 'RST') {
           this.guestMask = 0;
+          this.guestTick = 0;
           this.guestDerived = deriveLevelState(this.level, 0);
           this.guestWon = false;
           this.guestAlive = true;
@@ -222,27 +258,36 @@ export class GameSession {
         } else if (msg.event === 'WIN') {
           this.guestWon = true;
           this.sfx.playWin();
+          this.callbacks.onLevelWin?.(this.level.id, this.guestDeaths, 'guest');
           this.notifyHud();
+        } else if (msg.event === 'PRG') {
+          this.callbacks.onRemoteProgress?.(msg.unlockedLevel, msg.playerName);
         }
       }
     });
 
+    if (guestProgress) {
+      transport.send(encodeProgressEvent(guestProgress.unlockedLevel, guestProgress.playerName));
+    }
+
     this.notifyHud();
   }
 
-  public returnToMenu(): void {
+  public returnToMenu(previewLevelId = 1): void {
     this.transport = null;
     this.mode = 'menu';
-    this.level = LEVELS[0];
-    this.sim = new PhysicsSim(LEVELS[0]);
+    this.paused = false;
+    this.level = getLevelById(previewLevelId);
+    this.sim = new PhysicsSim(this.level);
     this.notifyHud();
   }
 
   public selectLevel(levelId: number): void {
     if (this.mode === 'guest') return;
     this.level = getLevelById(levelId);
-    this.sim.loadLevel(this.level, false);
+    this.sim.loadLevel(this.level, true);
     this.accumulator = 0;
+    this.paused = false;
     if (this.mode === 'host' && this.transport) {
       this.transport.send(encodeLevelEvent(this.level.id));
       this.sendSnapshotNow();
@@ -254,6 +299,7 @@ export class GameSession {
     if (this.mode === 'guest') return;
     this.sim.resetRun();
     this.accumulator = 0;
+    this.paused = false;
     if (this.mode === 'host' && this.transport) {
       this.transport.send(encodeResetEvent());
       this.sendSnapshotNow();
@@ -263,14 +309,15 @@ export class GameSession {
 
   public nextLevel(): void {
     if (this.mode === 'guest') return;
-    const idx = LEVELS.findIndex((l) => l.id === this.level.id);
-    const next = LEVELS[(idx + 1) % LEVELS.length];
-    this.selectLevel(next.id);
+    const nextId = this.level.id < TOTAL_LEVELS ? this.level.id + 1 : 1;
+    this.selectLevel(nextId);
   }
 
   private resetGuestState(lvl: LevelDefinition): void {
     this.level = lvl;
     this.guestMask = 0;
+    this.guestTick = 0;
+    this.guestDeaths = 0;
     this.guestDerived = deriveLevelState(lvl, 0);
     this.guestWon = false;
     this.guestAlive = true;
@@ -284,10 +331,11 @@ export class GameSession {
     p1y: number,
     p2x: number,
     p2y: number,
-    trapBitmask: number
+    trapBitmask: number,
+    tick: number
   ): void {
     const now = performance.now();
-    this.guestSnapshots.push({ timeMs: now, p1x, p1y, p2x, p2y, trapBitmask });
+    this.guestSnapshots.push({ timeMs: now, p1x, p1y, p2x, p2y, trapBitmask, tick });
     if (this.guestSnapshots.length > 16) {
       this.guestSnapshots.shift();
     }
@@ -317,12 +365,19 @@ export class GameSession {
     this.renderer.updateEffects(frameDt);
 
     if (this.mode === 'menu') {
+      // Animar suavemente entidades móviles/láseres de fondo en la pantalla de portada
+      this.sim.currentTick = Math.floor(this.elapsedS * 60);
+      return;
+    }
+
+    if (this.paused && this.mode === 'local') {
       return;
     }
 
     if (this.mode === 'guest') {
-      // Enviar input al Host cuando cambia o como máx. 30 Hz
-      const input = mergeInputs(this.keyboard.getSinglePlayerInput(), this.touch.getInput());
+      const input = this.paused
+        ? emptyInput()
+        : mergeInputs(this.keyboard.getSinglePlayerInput(), this.touch.getInput());
       const changed = !inputsEqual(input, this.lastSentGuestInput);
       const due = nowMs - this.lastGuestSendMs >= NET_SEND_INTERVAL_MS;
       if (this.transport && (changed || (due && (input.left || input.right || input.jump)))) {
@@ -331,7 +386,6 @@ export class GameSession {
         this.lastGuestSendMs = nowMs;
       }
 
-      // Interpolación visual a 60 FPS sobre snapshots recibidos a 30 Hz
       this.interpolateGuest(nowMs);
       return;
     }
@@ -347,7 +401,9 @@ export class GameSession {
         p1Input = mergeInputs(this.keyboard.getP1Input(), this.touch.getInput());
         p2Input = this.keyboard.getP2Input();
       } else {
-        p1Input = mergeInputs(this.keyboard.getSinglePlayerInput(), this.touch.getInput());
+        p1Input = this.paused
+          ? emptyInput()
+          : mergeInputs(this.keyboard.getSinglePlayerInput(), this.touch.getInput());
         p2Input = this.remoteGuestInput;
       }
 
@@ -356,7 +412,6 @@ export class GameSession {
 
       if (this.mode === 'host' && this.transport) {
         this.simTickCounter++;
-        // Enviar snapshot a 30 Hz (cada 2 ticks de 60 Hz)
         if (this.simTickCounter % 2 === 0) {
           this.sendSnapshotNow();
         }
@@ -398,6 +453,7 @@ export class GameSession {
           break;
         case 'win':
           this.sfx.playWin();
+          this.callbacks.onLevelWin?.(this.level.id, this.sim.deaths, this.mode);
           if (this.mode === 'host' && this.transport) {
             this.transport.send(encodeWinEvent());
           }
@@ -414,7 +470,9 @@ export class GameSession {
     if (!this.transport) return;
     const p1 = this.sim.players[0];
     const p2 = this.sim.players[1];
-    this.transport.send(encodeSnapshot(p1.x, p1.y, p2.x, p2.y, this.sim.trapBitmask));
+    this.transport.send(
+      encodeSnapshot(p1.x, p1.y, p2.x, p2.y, this.sim.trapBitmask, this.sim.currentTick)
+    );
   }
 
   private interpolateGuest(nowMs: number): void {
@@ -443,6 +501,7 @@ export class GameSession {
     const t = span > 0 ? Math.max(0, Math.min(1, (targetTime - prev.timeMs) / span)) : 1;
 
     const interp = (a: number, b: number) => a + (b - a) * t;
+    this.guestTick = Math.round(interp(prev.tick, next.tick));
     const gx = this.guestDerived.goal.col * TILE_SIZE + 2;
     const gy = (this.guestDerived.goal.row + 1) * TILE_SIZE - 44;
 
@@ -476,6 +535,8 @@ export class GameSession {
       this.renderer.render({
         level: this.level,
         derived: this.guestDerived,
+        trapBitmask: this.guestMask,
+        simTick: this.guestTick,
         players: this.guestRenderPlayers,
         buttonPressed: this.guestButtonPressed,
         deaths: this.guestDeaths,
@@ -489,6 +550,8 @@ export class GameSession {
     this.renderer.render({
       level: this.level,
       derived: this.sim.derived,
+      trapBitmask: this.sim.trapBitmask,
+      simTick: this.sim.currentTick,
       players: this.sim.players,
       buttonPressed: this.sim.buttonPressed,
       deaths: this.sim.deaths,
@@ -499,14 +562,13 @@ export class GameSession {
   }
 
   private notifyHud(): void {
-    const idx = LEVELS.findIndex((l) => l.id === this.level.id);
     this.callbacks.onHudUpdate({
       mode: this.mode,
       levelId: this.level.id,
       levelName: this.level.name,
       deaths: this.mode === 'guest' ? this.guestDeaths : this.sim.deaths,
       won: this.mode === 'guest' ? this.guestWon : this.sim.phase === 'won',
-      hasNextLevel: idx < LEVELS.length - 1,
+      hasNextLevel: this.level.id < TOTAL_LEVELS,
     });
   }
 }
