@@ -1,0 +1,131 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de versión opcional (ej. v1.0.0). Si se deja vacío se usa package.json.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version and versionCode
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            RAW_TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+          else
+            RAW_TAG="v$(node -p "require('./package.json').version")"
+          fi
+
+          VERSION="${RAW_TAG#v}"
+          if ! [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Versión inválida '$VERSION'. Usa formato SemVer MAJOR.MINOR.PATCH (ej. v1.2.3)."
+            exit 1
+          fi
+
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Versión resuelta: v${VERSION} (versionCode=${VERSION_CODE})"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Sync version into package.json and build.gradle
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          sed -i -E "s/versionCode [0-9]+/versionCode ${VERSION_CODE}/" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]+\"/versionName \"${VERSION}\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+
+      - name: Build web app and sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK (release signed if secrets exist, debug fallback otherwise)
+        id: build_apk
+        working-directory: android
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed -i 's/\r$//' ./gradlew
+          chmod +x ./gradlew
+          OUT_APK="${GITHUB_WORKSPACE}/level-devil-coop-v${VERSION}.apk"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Firmando APK release con keystore de secretos..."
+            KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$KEYSTORE_FILE"
+            RELEASE_STORE_FILE="$KEYSTORE_FILE" \
+            RELEASE_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD" \
+            RELEASE_KEY_ALIAS="$ANDROID_KEY_ALIAS" \
+            RELEASE_KEY_PASSWORD="$ANDROID_KEY_PASSWORD" \
+            ./gradlew assembleRelease --no-daemon
+            rm -f "$KEYSTORE_FILE"
+            cp app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Secretos ANDROID_KEYSTORE_* no configurados. Compilando assembleDebug como respaldo."
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "$OUT_APK"
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "apk_path=${OUT_APK}" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_APK"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "Level Devil Coop ${{ steps.version.outputs.tag }}"
+          generate_release_notes: true
+          files: ${{ steps.build_apk.outputs.apk_path }}
+          make_latest: true

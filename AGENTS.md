@@ -1,0 +1,64 @@
+# AGENTS.md — Invariantes de Arquitectura de Level Devil Coop
+
+Este archivo define las reglas persistentes del proyecto. Cualquier agente o desarrollador que añada niveles, mecánicas, plugins nativos o workflows debe respetar estas invariantes.
+
+## 0. Identidad y configuración
+- **Nombre de la app:** `Level Devil Coop`
+- **App ID de Android:** `com.ramon.leveldevilcoop`
+- **Repositorio GitHub para auto-actualización:** `RaAG252/level-devil-coop` (definido únicamente en `src/config.ts`).
+- **Fuente única de versión:** `package.json` (`version`).
+  - En Web se inyecta en tiempo de build mediante Vite como `__APP_VERSION__`.
+  - En Android (`android/app/build.gradle`) `versionName` coincide con `version` y `versionCode` se calcula como `MAJOR * 10000 + MINOR * 100 + PATCH`.
+
+## 1. Stack y estética
+- **Frontend/Juego:** TypeScript estricto (`strict: true`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), Vite y HTML5 Canvas 2D puro.
+- **Sin motores pesados ni assets externos:** prohibido añadir Phaser, Pixi, sprites externos o archivos MP3/OGG. Todo el arte es procedural minimalista de alto contraste y todo el audio se sintetiza con Web Audio API (`src/audio/SoundFX.ts`).
+- **Lienzo lógico fijo:** `960 × 540` px (rejilla `32 × 18` celdas de `30 × 30` px) escalado con *letterbox* 16:9 nítido en cualquier pantalla.
+- **Identidad visual:** Jugador 1 rojo (`#e63946`), Jugador 2 azul (`#2563eb`), ambos con ojos expresivos que miran en la dirección de su movimiento, partículas cuadradas al morir y *screen shake* sutil.
+
+## 2. Motor físico e invariantes (`src/engine/`)
+- **Fixed timestep determinista:** `FIXED_DT = 1 / 60` (60 Hz), con clamp de frame `maxFrameDt = 0.1 s` para evitar espiral de la muerte.
+- **Host-authoritative:** `PhysicsSim` se ejecuta **exclusivamente** en el Host (o en modo local). El Invitado solo envía inputs y aplica interpolación visual a 60 FPS sobre snapshots `S|...`.
+- **Game feel táctil:** *coyote time* de `100 ms` y *jump buffering* de `100 ms` obligatorios.
+- **Mecánica cooperativa clave:** colisión sólida *one-way* superior entre jugadores (`P1` y `P2`) para poder subirse a la cabeza del compañero, transportando horizontalmente (y verticalmente al subir) al jugador superior con resolución contra paredes.
+- **Muerte y reinicio:** si cualquiera de los dos muere (pinchos o caída), incrementa el contador de muertes compartido y ambos reaparecen exactamente tras `300 ms` (`18` ticks), reseteando `trapBitmask = 0` y contadores de trampas.
+- **Victoria:** exige que **ambos jugadores** estén vivos y dentro de la puerta (`goal`) simultáneamente.
+
+## 3. Niveles 100 % declarativos (`src/levels/`)
+- **PROHIBIDO** hardcodear trampas, posiciones o reglas de un nivel concreto dentro de `PhysicsSim.ts`, `TriggerEngine.ts` o `Renderer.ts`.
+- Cada nivel es un JSON tipado validado contra `LevelSchema.ts` con:
+  - `id` (entero único), `name` (string), `grid` (exactamente 18 filas × 32 columnas).
+  - Caracteres permitidos en `grid`: `.` (aire), `#` (sólido), `^` `v` `<` `>` (pinchos), `B` (botón), `G` (puerta inicial).
+  - `spawns`: `{ p1: { col, row }, p2: { col, row } }` en celdas transitables.
+  - `buttons`: lista opcional `{ id, col, row }` mapeando cada `B` de `grid`.
+  - `triggers`: máximo **30** reglas por nivel (cada regla ocupa 1 bit en `trapBitmask` de 32 bits con signo).
+- **Condiciones soportadas:** `onZoneEnter`, `onButtonPress`, `onButtonRelease`, `onBothNearGoal`, `onJumpCount`.
+- **Acciones soportadas:** `removeTiles`, `spawnTiles`, `spawnSpikes`, `moveGoal`, `invertControls`, `fakeFloor`.
+- **Determinismo compartido:** `deriveLevelState(level, trapBitmask)` debe ser una función pura reutilizada por Host e Invitado para reconstruir exactamente el mismo mapa de bloques, pinchos, `fakeFloor`, posición de puerta e inversión de controles.
+- **Alturas de salto de referencia (al diseñar nuevos niveles):**
+  - Jugador `22 × 26` px, `MOVE_SPEED = 195 px/s`, `GRAVITY = 1350 px/s²`, `JUMP_VELOCITY = -470 px/s`.
+  - Salto individual máximo: `~81.8 px` (`2.72` bloques). Alcanza desniveles de 2 bloques con holgura; un muro de 3 bloques (`90 px`) **requiere** subirse a la cabeza del compañero (`26 + 81.8 = 107.8 px`).
+
+## 4. Controles
+- **Táctil multitouch real (`src/input/TouchControls.ts`):** `PointerEvent` con seguimiento independiente por `pointerId`. Esquina inferior izquierda: Izquierda / Derecha. Esquina inferior derecha: Salto. Mantener `touch-action: none` y `user-select: none`.
+- **Teclado PC (`src/input/KeyboardControls.ts`):** en modo Local 2J, `WASD` (+ `Space`) controla a P1 y las Flechas controlan a P2. En modo Online/Nearby desde PC, ambos esquemas mueven al jugador propio.
+
+## 5. Capa multijugador desacoplada (`src/net/`)
+- Todo transporte implementa `GameTransport.ts`.
+- **Protocolo compacto en texto plano terminado en `\n`:**
+  - Invitado → Host (al cambiar input o máx. `30 Hz`): `I|<left>|<right>|<jump>\n`
+  - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>\n`
+  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>\n`, `E|WIN\n`, `E|RST\n`.
+- **Online (`PeerJSTransport.ts`):** WebRTC DataChannel vía PeerJS con código corto de 4 letras (`ldcoop-` como prefijo interno).
+- **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI.
+
+## 6. Android y auto-actualización
+- **Capacitor:** v6 (compatible con JDK 17 y Android SDK 34).
+- **Orientación y pantalla:** `sensorLandscape` estricto y modo pantalla completa inmersiva (`WindowInsetsControllerCompat`).
+- **Plugins Java locales:** `CoopNearbyPlugin.java` y `AppUpdaterPlugin.java` registrados en `MainActivity.java` **antes** de `super.onCreate(savedInstanceState)`.
+- **FileProvider:** reutilizar el `androidx.core.content.FileProvider` generado por Capacitor (`${applicationId}.fileprovider`) ampliando `res/xml/file_paths.xml`; no duplicar `<provider>` en `AndroidManifest.xml`.
+- **Auto-actualización (`src/updater/GitHubUpdater.ts`):**
+  - Comprobación silenciosa al arrancar (solo si `navigator.onLine`, timeout `4 s`, sin bloquear el menú) y manual mediante botón `"Buscar actualizaciones"`.
+  - Comparación SemVer real contra `releases/latest` de GitHub.
+  - Descarga con eventos `downloadProgress` (`0–100 %`), permiso `REQUEST_INSTALL_PACKAGES` y fallback automático a `ACTION_MANAGE_UNKNOWN_APP_SOURCES` o navegador.
+- **CI/CD:** `.github/workflows/release-apk.yml` publica `level-devil-coop-v<VERSION>.apk` en cada tag `v*.*.*` o `workflow_dispatch`, firmando con release keystore si los 4 secretos existen o compilando `assembleDebug` como respaldo.
