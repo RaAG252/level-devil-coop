@@ -14,8 +14,11 @@ import { THEMES } from '../src/levels/Themes.ts';
 import {
   LineFramer,
   encodeDieEvent,
+  encodeHeartbeat,
   encodeInput,
   encodeLevelEvent,
+  encodePauseEvent,
+  encodePingEvent,
   encodeProgressEvent,
   encodeResetEvent,
   encodeSnapshot,
@@ -54,6 +57,12 @@ for (let i = 0; i < allLevels.length; i++) {
   const errs = validateLevelDefinition(lvl);
   assert.deepEqual(errs, [], `Errores en ${lvl.name}: ${errs.join('; ')}`);
 
+  if (lvl.id <= 3) {
+    assert.ok(typeof lvl.subtitle === 'string' && lvl.subtitle.length > 0, `Nivel tutorial ${lvl.id} debe tener subtitle.`);
+  } else {
+    assert.equal(lvl.subtitle, undefined, `Nivel ${lvl.id} NO debe tener subtitle (solo tutorial 1–3).`);
+  }
+
   const sim = new PhysicsSim(lvl);
   for (let t = 0; t < 30; t++) {
     const evs = sim.step(idle, idle, FIXED_DT);
@@ -61,7 +70,7 @@ for (let i = 0; i < allLevels.length; i++) {
     assert.equal(died, false, `Nivel ${lvl.id} (${lvl.name}) muere solo en spawn en tick ${t}!`);
   }
 }
-console.log('✓ 200 niveles (5 temáticas × 40) validados y seguros en spawn (30 ticks c/u)');
+console.log('✓ 200 niveles válidos, seguros en spawn (30 ticks) y cero spoilers tras tutorial 1–3');
 
 // 2. Verificar salto cooperativo sobre cabeza del compañero
 const coopTestLevel: LevelDefinition = {
@@ -140,28 +149,45 @@ const dWind = deriveLevelState(mechLevel, 0b100);
 assert.equal(dWind.windVx, 60);
 console.log('✓ Trampolín, hielo, swapPlayers, delayTicks, gravityFlip y viento verificados');
 
-// 4. Verificar ProgressStore (bloqueo secuencial estricto por jugador)
+// 4. Verificar ProgressStore (bloqueo secuencial, 2 teléfonos Math.min(50, 30) y backup JSON)
 const mem = new Map<string, string>();
 const store = new ProgressStore(200, {
   getItem: (k) => mem.get(k) ?? null,
   setItem: (k, v) => { mem.set(k, v); },
 });
 const p1 = store.getActiveP1();
-const p2 = store.getActiveP2();
 assert.equal(p1.unlockedLevel, 1);
 assert.equal(store.isLevelUnlocked(2, p1.unlockedLevel), false, 'Nivel 2 debe estar bloqueado inicialmente');
-// Completar nivel 3 sin haber completado 1 y 2 NO debe saltar unlockedLevel
 store.recordLevelCompletion(p1.id, 3, 2);
 assert.equal(store.getActiveP1().unlockedLevel, 1, 'Completar fuera de orden no debe saltarse niveles');
 store.recordLevelCompletion(p1.id, 1, 4);
 assert.equal(store.getActiveP1().unlockedLevel, 2, 'Tras completar 1 debe desbloquear 2');
 store.recordLevelCompletion(p1.id, 2, 1);
 assert.equal(store.getActiveP1().unlockedLevel, 4, 'Como 3 ya estaba hecho, ahora avanza hasta 4');
-assert.equal(store.getActiveP2().unlockedLevel, 1, 'El progreso de Jugador 2 es independiente');
-assert.equal(store.getEffectiveUnlocked(p2.unlockedLevel), 1, 'Frontera conjunta es Math.min(p1, p2)');
-console.log('✓ ProgressStore secuencial e independiente por jugador verificado');
 
-// 5. Verificar protocolo compacto extendido (S|...|tick y E|PRG|)
+// Simular 2 teléfonos: A en nivel 50, B en nivel 30 -> ambos juegan desde 30 y avanzan a 31
+const phoneA = new ProgressStore(200);
+const phoneB = new ProgressStore(200);
+for (let lvl = 1; lvl < 50; lvl++) phoneA.recordLevelCompletion(phoneA.getActiveP1().id, lvl, 1);
+for (let lvl = 1; lvl < 30; lvl++) phoneB.recordLevelCompletion(phoneB.getActiveP1().id, lvl, 1);
+assert.equal(phoneA.getActiveP1().unlockedLevel, 50);
+assert.equal(phoneB.getActiveP1().unlockedLevel, 30);
+const common = Math.min(phoneA.getActiveP1().unlockedLevel, phoneB.getActiveP1().unlockedLevel);
+assert.equal(common, 30, 'Con A=50 y B=30 deben empezar en 30');
+phoneA.recordLevelCompletion(phoneA.getActiveP1().id, 30, 2);
+phoneB.recordLevelCompletion(phoneB.getActiveP1().id, 30, 2);
+assert.equal(phoneA.getActiveP1().unlockedLevel, 50, 'A mantiene su progreso 50');
+assert.equal(phoneB.getActiveP1().unlockedLevel, 31, 'B avanza localmente a 31');
+
+// Backup JSON roundtrip
+const backup = store.exportBackupJson();
+const restored = new ProgressStore(200);
+const imp = restored.importBackupJson(backup);
+assert.equal(imp.ok, true, 'Importación de backup JSON debe funcionar');
+assert.equal(restored.getActiveP1().unlockedLevel, 4);
+console.log('✓ ProgressStore secuencial, regla 2 móviles (50 vs 30 → 30) y backup JSON verificados');
+
+// 5. Verificar protocolo compacto extendido (S|...|tick, E|PRG|, E|PAU|, E|PIN|, P|PING)
 const framer = new LineFramer();
 const stream =
   encodeInput({ left: true, right: false, jump: true }) +
@@ -170,12 +196,20 @@ const stream =
   encodeDieEvent(7) +
   encodeWinEvent() +
   encodeResetEvent() +
-  encodeProgressEvent(15, 'Mateo');
+  encodeProgressEvent(15, 'Mateo') +
+  encodePauseEvent(true) +
+  encodePingEvent(1, 2) +
+  encodeHeartbeat('PING') +
+  encodeHeartbeat('PONG');
 const lines = [...framer.push(stream.slice(0, 14)), ...framer.push(stream.slice(14))];
-assert.equal(lines.length, 7);
+assert.equal(lines.length, 11);
 assert.deepEqual(parseMessage(lines[1]), { kind: 'snapshot', p1x: 120.4, p1y: 340.5, p2x: 180, p2y: 340.5, trapBitmask: 5, tick: 420 });
 assert.deepEqual(parseMessage(lines[6]), { kind: 'event', event: 'PRG', unlockedLevel: 15, playerName: 'Mateo' });
-console.log('✓ Protocolo compacto con tick y progreso (E|PRG|) verificado');
+assert.deepEqual(parseMessage(lines[7]), { kind: 'event', event: 'PAU', paused: true });
+assert.deepEqual(parseMessage(lines[8]), { kind: 'event', event: 'PIN', playerId: 1, ping: 2 });
+assert.deepEqual(parseMessage(lines[9]), { kind: 'heartbeat', phase: 'PING' });
+assert.deepEqual(parseMessage(lines[10]), { kind: 'heartbeat', phase: 'PONG' });
+console.log('✓ Protocolo compacto v1.2.0 (tick, PRG, PAU, PIN, heartbeat) verificado');
 
 // 6. Verificar SemVer
 assert.equal(compareSemVer('1.1.0', '1.0.0'), 1);

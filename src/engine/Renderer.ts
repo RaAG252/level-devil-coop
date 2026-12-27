@@ -41,6 +41,12 @@ export interface Particle {
   maxLife: number;
 }
 
+export interface ActivePing {
+  playerId: 0 | 1;
+  kind: 1 | 2 | 3;
+  remainingS: number;
+}
+
 export interface RenderSnapshot {
   level: LevelDefinition;
   derived: DerivedLevelState;
@@ -50,6 +56,7 @@ export interface RenderSnapshot {
   buttonPressed: Readonly<Record<string, boolean>>;
   deaths: number;
   timeS: number;
+  pings?: readonly ActivePing[];
   touchControls?: TouchControls;
   touchInput?: InputState;
 }
@@ -184,7 +191,7 @@ export class Renderer {
       this.drawWindLines(ctx, snap.derived.windVx, snap.timeS);
     }
 
-    // Título e indicadores sutiles de estado
+    // Título discreto (y subtítulo SOLO en los niveles tutorial 1–3). Cero carteles de spoiler.
     ctx.save();
     ctx.fillStyle = pal.titleColor;
     ctx.font = '800 18px system-ui, -apple-system, sans-serif';
@@ -194,26 +201,6 @@ export class Renderer {
       ctx.font = '600 12px system-ui, -apple-system, sans-serif';
       ctx.fillStyle = pal.subtitleColor;
       ctx.fillText(snap.level.subtitle, WORLD_WIDTH * 0.5, 81);
-    }
-    let badgeY = 104;
-    if (snap.derived.controlsInverted) {
-      const pulse = 0.72 + Math.sin(snap.timeS * 8) * 0.28;
-      ctx.fillStyle = `rgba(124, 58, 237, ${pulse.toFixed(2)})`;
-      ctx.font = '900 14px system-ui, -apple-system, sans-serif';
-      ctx.fillText('⇄ CONTROLES INVERTIDOS', WORLD_WIDTH * 0.5, badgeY);
-      badgeY += 18;
-    }
-    if (snap.derived.gravityInverted) {
-      const pulse = 0.75 + Math.sin(snap.timeS * 7) * 0.25;
-      ctx.fillStyle = `rgba(168, 85, 247, ${pulse.toFixed(2)})`;
-      ctx.font = '900 14px system-ui, -apple-system, sans-serif';
-      ctx.fillText('⇅ GRAVEDAD INVERTIDA', WORLD_WIDTH * 0.5, badgeY);
-      badgeY += 18;
-    }
-    if (Math.abs(snap.derived.windVx) > 1) {
-      ctx.fillStyle = 'rgba(2, 132, 199, 0.78)';
-      ctx.font = '800 13px system-ui, -apple-system, sans-serif';
-      ctx.fillText(snap.derived.windVx > 0 ? '💨 VIENTO →' : '← VIENTO 💨', WORLD_WIDTH * 0.5, badgeY);
     }
     ctx.restore();
 
@@ -271,6 +258,15 @@ export class Renderer {
     for (const p of snap.players) {
       if (p.alive) {
         this.drawPlayer(ctx, p, snap.derived.gravityInverted);
+      }
+    }
+
+    // Burbujas de ping cooperativo
+    if (snap.pings && snap.pings.length > 0) {
+      for (const ping of snap.pings) {
+        const pl = snap.players[ping.playerId];
+        if (!pl.alive) continue;
+        this.drawPingBubble(ctx, pl, ping, snap.timeS, snap.derived.gravityInverted);
       }
     }
 
@@ -588,6 +584,40 @@ export class Renderer {
       ctx.fillText('OK', cx, gravityInverted ? y + dh + 11 : y - 5);
     }
 
+    ctx.restore();
+  }
+
+  private drawPingBubble(
+    ctx: CanvasRenderingContext2D,
+    p: RenderPlayer,
+    ping: ActivePing,
+    timeS: number,
+    gravityInverted: boolean
+  ): void {
+    const label = ping.kind === 1 ? '📍 ¡Ven!' : ping.kind === 2 ? '⬆ ¡Súbete!' : '⚡ ¡Salta!';
+    const cx = p.x + p.w * 0.5;
+    const bob = Math.sin(timeS * 12) * 3;
+    const cy = gravityInverted ? p.y + p.h + 26 + bob : p.y - 24 + bob;
+    const alpha = Math.max(0, Math.min(1, ping.remainingS / 0.45));
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '800 11px system-ui, sans-serif';
+    const tw = ctx.measureText(label).width;
+    const bw = tw + 14;
+    const bh = 22;
+    ctx.fillStyle = p.id === 0 ? FIXED_COLORS.p1 : FIXED_COLORS.p2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - bw * 0.5, cy - bh * 0.5, bw, bh, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
     ctx.restore();
   }
 

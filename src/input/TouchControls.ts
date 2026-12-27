@@ -11,6 +11,8 @@ export interface TouchButtonRect {
   label: string;
 }
 
+const TOUCH_SCALE_KEY = 'ldcoop_touch_scale';
+
 export class TouchControls {
   private readonly element: HTMLElement;
   private readonly activePointers = new Map<number, TouchAction | null>();
@@ -18,10 +20,32 @@ export class TouchControls {
   private readonly onUnlock?: () => void;
   private viewWidth = 960;
   private viewHeight = 540;
+  private scale = 1;
 
   constructor(element: HTMLElement, onUnlock?: () => void) {
     this.element = element;
     this.onUnlock = onUnlock;
+    try {
+      const saved = Number(window.localStorage.getItem(TOUCH_SCALE_KEY));
+      if (Number.isFinite(saved) && saved >= 0.7 && saved <= 1.45) {
+        this.scale = saved;
+      }
+    } catch {
+      // noop
+    }
+  }
+
+  public setScale(scale: number): void {
+    this.scale = Math.max(0.75, Math.min(1.4, scale));
+    try {
+      window.localStorage.setItem(TOUCH_SCALE_KEY, String(this.scale));
+    } catch {
+      // noop
+    }
+  }
+
+  public getScale(): number {
+    return this.scale;
   }
 
   public setEnabled(enabled: boolean): void {
@@ -60,10 +84,11 @@ export class TouchControls {
   public getButtons(): TouchButtonRect[] {
     const w = this.viewWidth;
     const h = this.viewHeight;
-    const size = Math.max(58, Math.min(92, Math.round(Math.min(w, h) * 0.165)));
-    const padX = Math.max(18, Math.round(w * 0.03));
-    const padY = Math.max(18, Math.round(h * 0.045));
-    const gap = Math.max(12, Math.round(size * 0.2));
+    const baseSize = Math.max(58, Math.min(92, Math.round(Math.min(w, h) * 0.165)));
+    const size = Math.round(baseSize * this.scale);
+    const padX = Math.max(16, Math.round(w * 0.03));
+    const padY = Math.max(16, Math.round(h * 0.045));
+    const gap = Math.max(10, Math.round(size * 0.18));
     const y = h - padY - size;
     const jumpSize = Math.round(size * 1.12);
 

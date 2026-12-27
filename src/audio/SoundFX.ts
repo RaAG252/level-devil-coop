@@ -138,4 +138,23 @@ export class SoundFX {
       osc.stop(t + 0.3);
     });
   }
+
+  public playPing(kind: 1 | 2 | 3): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const f1 = kind === 1 ? 660 : kind === 2 ? 784 : 988;
+    const f2 = kind === 1 ? 880 : kind === 2 ? 1046 : 1318;
+    osc.frequency.setValueAtTime(f1, now);
+    osc.frequency.setValueAtTime(f2, now + 0.055);
+    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
 }

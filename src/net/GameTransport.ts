@@ -2,6 +2,8 @@ import type { InputState } from '../input/InputTypes.ts';
 
 export type TransportState = 'idle' | 'hosting' | 'connecting' | 'connected' | 'disconnected' | 'error';
 
+export type PingKind = 1 | 2 | 3;
+
 export type NetMessage =
   | { kind: 'input'; input: InputState }
   | { kind: 'snapshot'; p1x: number; p1y: number; p2x: number; p2y: number; trapBitmask: number; tick: number }
@@ -9,7 +11,10 @@ export type NetMessage =
   | { kind: 'event'; event: 'DIE'; deaths: number }
   | { kind: 'event'; event: 'WIN' }
   | { kind: 'event'; event: 'RST' }
-  | { kind: 'event'; event: 'PRG'; unlockedLevel: number; playerName: string };
+  | { kind: 'event'; event: 'PRG'; unlockedLevel: number; playerName: string }
+  | { kind: 'event'; event: 'PAU'; paused: boolean }
+  | { kind: 'event'; event: 'PIN'; playerId: 0 | 1; ping: PingKind }
+  | { kind: 'heartbeat'; phase: 'PING' | 'PONG' };
 
 export interface GameTransport {
   readonly kind: 'peerjs' | 'nearby';
@@ -19,9 +24,6 @@ export interface GameTransport {
   disconnect(): void;
 }
 
-/**
- * Agrupa fragmentos arbitrarios en líneas completas terminadas en '\n'.
- */
 export class LineFramer {
   private buffer = '';
 
@@ -81,6 +83,18 @@ export function encodeProgressEvent(unlockedLevel: number, playerName: string): 
   return `E|PRG|${Math.max(1, unlockedLevel | 0)}|${safeName}\n`;
 }
 
+export function encodePauseEvent(paused: boolean): string {
+  return `E|PAU|${paused ? 1 : 0}\n`;
+}
+
+export function encodePingEvent(playerId: 0 | 1, ping: PingKind): string {
+  return `E|PIN|${playerId}|${ping}\n`;
+}
+
+export function encodeHeartbeat(phase: 'PING' | 'PONG'): string {
+  return `P|${phase}\n`;
+}
+
 export function parseMessage(rawLine: string): NetMessage | null {
   const line = rawLine.trim();
   if (!line) return null;
@@ -127,6 +141,12 @@ export function parseMessage(rawLine: string): NetMessage | null {
     };
   }
 
+  if (tag === 'P' && parts.length >= 2) {
+    if (parts[1] === 'PING' || parts[1] === 'PONG') {
+      return { kind: 'heartbeat', phase: parts[1] };
+    }
+  }
+
   if (tag === 'E' && parts.length >= 2) {
     const sub = parts[1];
     if (sub === 'LVL' && parts.length >= 3) {
@@ -139,11 +159,16 @@ export function parseMessage(rawLine: string): NetMessage | null {
       if (!Number.isFinite(deaths)) return null;
       return { kind: 'event', event: 'DIE', deaths };
     }
-    if (sub === 'WIN') {
-      return { kind: 'event', event: 'WIN' };
+    if (sub === 'WIN') return { kind: 'event', event: 'WIN' };
+    if (sub === 'RST') return { kind: 'event', event: 'RST' };
+    if (sub === 'PAU' && parts.length >= 3) {
+      return { kind: 'event', event: 'PAU', paused: parts[2] === '1' };
     }
-    if (sub === 'RST') {
-      return { kind: 'event', event: 'RST' };
+    if (sub === 'PIN' && parts.length >= 4) {
+      const playerId = parts[2] === '1' ? 1 : 0;
+      const pNum = Number.parseInt(parts[3], 10);
+      const ping: PingKind = pNum === 2 ? 2 : pNum === 3 ? 3 : 1;
+      return { kind: 'event', event: 'PIN', playerId, ping };
     }
     if (sub === 'PRG' && parts.length >= 3) {
       const unlockedLevel = Number.parseInt(parts[2], 10);

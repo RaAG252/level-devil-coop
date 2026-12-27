@@ -2,8 +2,7 @@
   {
     "id": 41,
     "themeId": "factory",
-    "name": "41. Cinta Engañosa",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "41. Camino Recto",
     "grid": [
       "################################",
       "#..............................#",
@@ -19,10 +18,10 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######.................########",
+      "#######.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -37,15 +36,49 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "p_main",
+        "id": "f_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 19,
-        "toRow": 14,
-        "w": 3,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 220
+        "periodTicks": 184
+      },
+      {
+        "id": "f_p2",
+        "kind": "platform",
+        "fromCol": 16,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 14,
+        "w": 2.6,
+        "h": 0.7,
+        "periodTicks": 184,
+        "phaseTicks": 92
+      },
+      {
+        "id": "f_s1",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 7.5,
+        "toCol": 15,
+        "toRow": 12.8,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 148
+      },
+      {
+        "id": "f_s2",
+        "kind": "saw",
+        "fromCol": 21,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 160
       }
     ],
     "triggers": []
@@ -53,8 +86,7 @@
   {
     "id": 42,
     "themeId": "factory",
-    "name": "42. Sierra Patrulla",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "42. Sin Trucos",
     "grid": [
       "################################",
       "#..............................#",
@@ -66,10 +98,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
+      "#........................#######",
       "################################",
       "################################",
       "################################",
@@ -88,37 +120,85 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "saw_0",
+        "id": "fs_0",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 13,
-        "toCol": 9,
-        "toRow": 9.5,
+        "toCol": 8,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 190,
+        "periodTicks": 148,
         "phaseTicks": 0
       },
       {
-        "id": "saw_1",
+        "id": "fs_1",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 12.2,
         "fromRow": 13,
-        "toCol": 14,
-        "toRow": 9.5,
+        "toCol": 12.2,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 206,
-        "phaseTicks": 30
+        "periodTicks": 156,
+        "phaseTicks": 24
+      },
+      {
+        "id": "fs_2",
+        "kind": "saw",
+        "fromCol": 16.4,
+        "fromRow": 13,
+        "toCol": 16.4,
+        "toRow": 8.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 164,
+        "phaseTicks": 48
+      },
+      {
+        "id": "fs_3",
+        "kind": "saw",
+        "fromCol": 20.6,
+        "fromRow": 13,
+        "toCol": 20.6,
+        "toRow": 8.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 172,
+        "phaseTicks": 72
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "f_end_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 10,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 23,
+              "row": 13
+            }
+          ]
+        }
+      }
+    ]
   },
   {
     "id": 43,
     "themeId": "factory",
-    "name": "43. Elevador Gemelo",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "43. Directo a Meta",
     "grid": [
       "################################",
       "#..............................#",
@@ -128,16 +208,16 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
+      "#......................#########",
       "#......................#########",
       "#............#####.....#########",
       "#......................#########",
       "#......................#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######................#########",
+      "#######................#########",
+      "#######................#########",
+      "#######................#########"
     ],
     "spawns": {
       "p1": {
@@ -152,27 +232,38 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "elev_1",
+        "id": "el1",
         "kind": "platform",
-        "fromCol": 8.5,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 8.5,
+        "toCol": 8,
         "toRow": 11,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 210
+        "periodTicks": 174
       },
       {
-        "id": "elev_2",
+        "id": "el2",
         "kind": "platform",
         "fromCol": 18.8,
         "fromRow": 13.5,
         "toCol": 18.8,
-        "toRow": 10,
-        "w": 3,
+        "toRow": 9,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 210,
-        "phaseTicks": 105
+        "periodTicks": 174,
+        "phaseTicks": 45
+      },
+      {
+        "id": "el_s",
+        "kind": "saw",
+        "fromCol": 12,
+        "fromRow": 9.8,
+        "toCol": 18,
+        "toRow": 9.8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 158
       }
     ],
     "triggers": []
@@ -180,8 +271,7 @@
   {
     "id": 44,
     "themeId": "factory",
-    "name": "44. Prensa Retardada",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "44. Otro Intento",
     "grid": [
       "################################",
       "#..............................#",
@@ -191,15 +281,15 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......################.......#",
-      "#.......################.......#",
+      "#.....####################.....#",
+      "#.....####################.....#",
       "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
       "################################",
-      "#################^^#############",
-      "################################",
+      "##########..........############",
+      "##########^^^^^^^^^^############",
       "################################"
     ],
     "spawns": {
@@ -216,42 +306,15 @@
     "movingEntities": [],
     "triggers": [
       {
-        "id": "delay_spikes_1",
+        "id": "dom_0",
         "once": true,
-        "delayTicks": 48,
+        "delayTicks": 16,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 7,
             "row": 11,
-            "w": 3,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "spawnSpikes",
-          "dir": "down",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 10,
-              "w": 3,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "delay_fake_floor",
-        "once": true,
-        "delayTicks": 42,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 15,
-            "row": 11,
-            "w": 3,
+            "w": 2,
             "h": 3
           },
           "who": "any"
@@ -260,9 +323,114 @@
           "type": "removeTiles",
           "tiles": [
             {
-              "col": 17,
+              "col": 10,
               "row": 14,
               "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_1",
+        "once": true,
+        "delayTicks": 26,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 8,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_2",
+        "once": true,
+        "delayTicks": 36,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 9,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 14,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_3",
+        "once": true,
+        "delayTicks": 46,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 10,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 16,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "press_c",
+        "once": true,
+        "delayTicks": 26,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 10,
+            "w": 4,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 10,
+              "w": 4,
               "h": 1
             }
           ]
@@ -273,8 +441,7 @@
   {
     "id": 45,
     "themeId": "factory",
-    "name": "45. Reloj de Sierras",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "45. Pan Comido",
     "grid": [
       "################################",
       "#..............................#",
@@ -308,35 +475,61 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "hsaw_1",
+        "id": "hs1",
         "kind": "saw",
-        "fromCol": 8,
+        "fromCol": 7,
         "fromRow": 13,
         "toCol": 17,
         "toRow": 13,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 220
+        "periodTicks": 166
       },
       {
-        "id": "hsaw_2",
+        "id": "hs2",
         "kind": "saw",
-        "fromCol": 18,
-        "fromRow": 10.5,
+        "fromCol": 16,
+        "fromRow": 10.6,
         "toCol": 25,
-        "toRow": 10.5,
+        "toRow": 10.6,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 200
+        "periodTicks": 148
+      },
+      {
+        "id": "hs3",
+        "kind": "saw",
+        "fromCol": 24,
+        "fromRow": 13,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 174
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "hs_hop",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 26,
+            "row": 13
+          }
+        }
+      }
+    ]
   },
   {
     "id": 46,
     "themeId": "factory",
-    "name": "46. Puente Grúa",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "46. Bienvenidos",
     "grid": [
       "################################",
       "#..............................#",
@@ -376,21 +569,32 @@
     ],
     "movingEntities": [
       {
-        "id": "crane_plat",
+        "id": "cr_p",
         "kind": "platform",
         "fromCol": 10,
         "fromRow": 14,
         "toCol": 18,
         "toRow": 14,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 200,
+        "periodTicks": 162,
         "triggerBit": 0
+      },
+      {
+        "id": "cr_s",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 8,
+        "toCol": 15,
+        "toRow": 13,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 154
       }
     ],
     "triggers": [
       {
-        "id": "crane_enable",
+        "id": "crane_on",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -405,14 +609,32 @@
             }
           ]
         }
+      },
+      {
+        "id": "crane_troll",
+        "once": true,
+        "delayTicks": 52,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 6,
+              "row": 13
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 47,
     "themeId": "factory",
-    "name": "47. Túnel Industrial",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "47. Qué Suerte",
     "grid": [
       "################################",
       "#..............................#",
@@ -424,10 +646,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............B...............#",
-      "#..........##########..........#",
-      "#..........##########..........#",
-      "#..........##########.^^....G..#",
+      "#..............B............G..#",
+      "#..........##########...########",
+      "#..........##########...########",
+      "#..........##########^^^########",
       "################################",
       "################################",
       "################################",
@@ -452,7 +674,7 @@
     ],
     "movingEntities": [
       {
-        "id": "tunnel_saw",
+        "id": "f6_s1",
         "kind": "saw",
         "fromCol": 12,
         "fromRow": 10,
@@ -460,12 +682,23 @@
         "toRow": 10,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 210
+        "periodTicks": 158
+      },
+      {
+        "id": "f6_s2",
+        "kind": "saw",
+        "fromCol": 26,
+        "fromRow": 7,
+        "toCol": 26,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 154
       }
     ],
     "triggers": [
       {
-        "id": "stairs_f",
+        "id": "f6_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -484,14 +717,36 @@
             }
           ]
         }
+      },
+      {
+        "id": "f6_rm",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 19,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "fakeFloor",
+          "tiles": [
+            {
+              "col": 20,
+              "row": 11
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 48,
     "themeId": "factory",
-    "name": "48. Fábrica Loca",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "48. Poca Cosa",
     "grid": [
       "################################",
       "#..............................#",
@@ -503,14 +758,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.............####.....#########",
-      "#.............####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########"
+      "#.......................########",
+      "#.............###.......########",
+      "#.............###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########"
     ],
     "spawns": {
       "p1": {
@@ -525,52 +780,63 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "mix_p1",
+        "id": "fm_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
         "toCol": 11,
         "toRow": 12,
-        "w": 2.8,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 205
+        "periodTicks": 166
       },
       {
-        "id": "mix_p2",
+        "id": "fm_p2",
         "kind": "platform",
-        "fromCol": 18.5,
+        "fromCol": 18,
         "fromRow": 13.5,
-        "toCol": 20,
-        "toRow": 11.5,
-        "w": 2.8,
+        "toCol": 20.5,
+        "toRow": 11,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 205
+        "periodTicks": 166
       },
       {
-        "id": "mix_s",
+        "id": "fm_s1",
         "kind": "saw",
-        "fromCol": 16,
-        "fromRow": 8,
-        "toCol": 16,
+        "fromCol": 15.5,
+        "fromRow": 7.5,
+        "toCol": 15.5,
         "toRow": 11,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 190
+        "periodTicks": 148
+      },
+      {
+        "id": "fm_s2",
+        "kind": "saw",
+        "fromCol": 25,
+        "fromRow": 6,
+        "toCol": 25,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 160
       }
     ],
     "triggers": [
       {
-        "id": "goal_hop_f",
+        "id": "fm_goal",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.2
+          "radiusTiles": 2.1
         },
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 25,
-            "row": 11
+            "col": 29,
+            "row": 10
           }
         }
       }
@@ -579,8 +845,7 @@
   {
     "id": 49,
     "themeId": "factory",
-    "name": "49. Cinta Engañosa II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "49. Suerte Doble",
     "grid": [
       "################################",
       "#..............................#",
@@ -596,10 +861,10 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######.................########",
+      "#######.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -614,26 +879,49 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "p_main",
+        "id": "f_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 19,
-        "toRow": 14,
-        "w": 3,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 200
+        "periodTicks": 167
       },
       {
-        "id": "s_mid",
+        "id": "f_p2",
+        "kind": "platform",
+        "fromCol": 16,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 14,
+        "w": 2.6,
+        "h": 0.7,
+        "periodTicks": 167,
+        "phaseTicks": 84
+      },
+      {
+        "id": "f_s1",
         "kind": "saw",
         "fromCol": 15,
-        "fromRow": 8,
+        "fromRow": 7.5,
         "toCol": 15,
-        "toRow": 12.5,
+        "toRow": 12.8,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 170
+        "periodTicks": 131
+      },
+      {
+        "id": "f_s2",
+        "kind": "saw",
+        "fromCol": 21,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 143
       }
     ],
     "triggers": []
@@ -641,8 +929,7 @@
   {
     "id": 50,
     "themeId": "factory",
-    "name": "50. Sierra Patrulla II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "50. Por Aquí",
     "grid": [
       "################################",
       "#..............................#",
@@ -654,10 +941,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
+      "#........................#######",
       "################################",
       "################################",
       "################################",
@@ -676,37 +963,85 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "saw_0",
+        "id": "fs_0",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 13,
-        "toCol": 9,
-        "toRow": 9.5,
+        "toCol": 8,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 170,
+        "periodTicks": 131,
         "phaseTicks": 0
       },
       {
-        "id": "saw_1",
+        "id": "fs_1",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 12.2,
         "fromRow": 13,
-        "toCol": 14,
-        "toRow": 9.5,
+        "toCol": 12.2,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 186,
-        "phaseTicks": 30
+        "periodTicks": 139,
+        "phaseTicks": 24
+      },
+      {
+        "id": "fs_2",
+        "kind": "saw",
+        "fromCol": 16.4,
+        "fromRow": 13,
+        "toCol": 16.4,
+        "toRow": 8.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 147,
+        "phaseTicks": 48
+      },
+      {
+        "id": "fs_3",
+        "kind": "saw",
+        "fromCol": 20.6,
+        "fromRow": 13,
+        "toCol": 20.6,
+        "toRow": 8.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 155,
+        "phaseTicks": 72
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "f_end_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 10,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 23,
+              "row": 13
+            }
+          ]
+        }
+      }
+    ]
   },
   {
     "id": 51,
     "themeId": "factory",
-    "name": "51. Elevador Gemelo II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "51. No Mires",
     "grid": [
       "################################",
       "#..............................#",
@@ -716,16 +1051,16 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
+      "#......................#########",
       "#......................#########",
       "#............#####.....#########",
       "#......................#########",
       "#......................#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######................#########",
+      "#######................#########",
+      "#######................#########",
+      "#######................#########"
     ],
     "spawns": {
       "p1": {
@@ -740,27 +1075,38 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "elev_1",
+        "id": "el1",
         "kind": "platform",
-        "fromCol": 8.5,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 8.5,
+        "toCol": 8,
         "toRow": 11,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 190
+        "periodTicks": 157
       },
       {
-        "id": "elev_2",
+        "id": "el2",
         "kind": "platform",
         "fromCol": 18.8,
         "fromRow": 13.5,
         "toCol": 18.8,
-        "toRow": 10,
-        "w": 3,
+        "toRow": 9,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 190,
-        "phaseTicks": 95
+        "periodTicks": 157,
+        "phaseTicks": 45
+      },
+      {
+        "id": "el_s",
+        "kind": "saw",
+        "fromCol": 12,
+        "fromRow": 9.8,
+        "toCol": 18,
+        "toRow": 9.8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 141
       }
     ],
     "triggers": []
@@ -768,8 +1114,7 @@
   {
     "id": 52,
     "themeId": "factory",
-    "name": "52. Prensa Retardada II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "52. Paseo Inocente",
     "grid": [
       "################################",
       "#..............................#",
@@ -779,15 +1124,15 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......################.......#",
-      "#.......################.......#",
+      "#.....####################.....#",
+      "#.....####################.....#",
       "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
       "################################",
-      "#################^^#############",
-      "################################",
+      "##########..........############",
+      "##########^^^^^^^^^^############",
       "################################"
     ],
     "spawns": {
@@ -804,42 +1149,15 @@
     "movingEntities": [],
     "triggers": [
       {
-        "id": "delay_spikes_1",
+        "id": "dom_0",
         "once": true,
-        "delayTicks": 42,
+        "delayTicks": 14,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 7,
             "row": 11,
-            "w": 3,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "spawnSpikes",
-          "dir": "down",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 10,
-              "w": 3,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "delay_fake_floor",
-        "once": true,
-        "delayTicks": 37,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 15,
-            "row": 11,
-            "w": 3,
+            "w": 2,
             "h": 3
           },
           "who": "any"
@@ -848,9 +1166,114 @@
           "type": "removeTiles",
           "tiles": [
             {
-              "col": 17,
+              "col": 10,
               "row": 14,
               "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_1",
+        "once": true,
+        "delayTicks": 24,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 8,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_2",
+        "once": true,
+        "delayTicks": 34,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 9,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 14,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_3",
+        "once": true,
+        "delayTicks": 44,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 10,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 16,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "press_c",
+        "once": true,
+        "delayTicks": 22,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 10,
+            "w": 4,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 10,
+              "w": 4,
               "h": 1
             }
           ]
@@ -861,8 +1284,7 @@
   {
     "id": 53,
     "themeId": "factory",
-    "name": "53. Reloj de Sierras II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "53. Fácil, ¿No?",
     "grid": [
       "################################",
       "#..............................#",
@@ -896,35 +1318,61 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "hsaw_1",
+        "id": "hs1",
         "kind": "saw",
-        "fromCol": 8,
+        "fromCol": 7,
         "fromRow": 13,
         "toCol": 17,
         "toRow": 13,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 200
+        "periodTicks": 149
       },
       {
-        "id": "hsaw_2",
+        "id": "hs2",
         "kind": "saw",
-        "fromCol": 18,
-        "fromRow": 10.5,
+        "fromCol": 16,
+        "fromRow": 10.6,
         "toCol": 25,
-        "toRow": 10.5,
+        "toRow": 10.6,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 180
+        "periodTicks": 131
+      },
+      {
+        "id": "hs3",
+        "kind": "saw",
+        "fromCol": 24,
+        "fromRow": 13,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 157
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "hs_hop",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 26,
+            "row": 13
+          }
+        }
+      }
+    ]
   },
   {
     "id": 54,
     "themeId": "factory",
-    "name": "54. Puente Grúa II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "54. Nada Raro",
     "grid": [
       "################################",
       "#..............................#",
@@ -964,21 +1412,32 @@
     ],
     "movingEntities": [
       {
-        "id": "crane_plat",
+        "id": "cr_p",
         "kind": "platform",
         "fromCol": 10,
         "fromRow": 14,
         "toCol": 18,
         "toRow": 14,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 180,
+        "periodTicks": 145,
         "triggerBit": 0
+      },
+      {
+        "id": "cr_s",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 8,
+        "toCol": 15,
+        "toRow": 13,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 137
       }
     ],
     "triggers": [
       {
-        "id": "crane_enable",
+        "id": "crane_on",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -993,14 +1452,32 @@
             }
           ]
         }
+      },
+      {
+        "id": "crane_troll",
+        "once": true,
+        "delayTicks": 46,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 6,
+              "row": 13
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 55,
     "themeId": "factory",
-    "name": "55. Túnel Industrial II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "55. Confía",
     "grid": [
       "################################",
       "#..............................#",
@@ -1012,10 +1489,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............B...............#",
-      "#..........##########..........#",
-      "#..........##########..........#",
-      "#..........##########.^^....G..#",
+      "#..............B............G..#",
+      "#..........##########...########",
+      "#..........##########...########",
+      "#..........##########^^^########",
       "################################",
       "################################",
       "################################",
@@ -1040,7 +1517,7 @@
     ],
     "movingEntities": [
       {
-        "id": "tunnel_saw",
+        "id": "f6_s1",
         "kind": "saw",
         "fromCol": 12,
         "fromRow": 10,
@@ -1048,12 +1525,23 @@
         "toRow": 10,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 190
+        "periodTicks": 141
+      },
+      {
+        "id": "f6_s2",
+        "kind": "saw",
+        "fromCol": 26,
+        "fromRow": 7,
+        "toCol": 26,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 137
       }
     ],
     "triggers": [
       {
-        "id": "stairs_f",
+        "id": "f6_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1072,14 +1560,36 @@
             }
           ]
         }
+      },
+      {
+        "id": "f6_rm",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 19,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "fakeFloor",
+          "tiles": [
+            {
+              "col": 20,
+              "row": 11
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 56,
     "themeId": "factory",
-    "name": "56. Fábrica Loca II",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "56. Todo Bien",
     "grid": [
       "################################",
       "#..............................#",
@@ -1091,14 +1601,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.............####.....#########",
-      "#.............####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########"
+      "#.......................########",
+      "#.............###.......########",
+      "#.............###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########"
     ],
     "spawns": {
       "p1": {
@@ -1113,52 +1623,63 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "mix_p1",
+        "id": "fm_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
         "toCol": 11,
         "toRow": 12,
-        "w": 2.8,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 185
+        "periodTicks": 149
       },
       {
-        "id": "mix_p2",
+        "id": "fm_p2",
         "kind": "platform",
-        "fromCol": 18.5,
+        "fromCol": 18,
         "fromRow": 13.5,
-        "toCol": 20,
-        "toRow": 11.5,
-        "w": 2.8,
+        "toCol": 20.5,
+        "toRow": 11,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 185
+        "periodTicks": 149
       },
       {
-        "id": "mix_s",
+        "id": "fm_s1",
         "kind": "saw",
-        "fromCol": 16,
-        "fromRow": 8,
-        "toCol": 16,
+        "fromCol": 15.5,
+        "fromRow": 7.5,
+        "toCol": 15.5,
         "toRow": 11,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 170
+        "periodTicks": 131
+      },
+      {
+        "id": "fm_s2",
+        "kind": "saw",
+        "fromCol": 25,
+        "fromRow": 6,
+        "toCol": 25,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 143
       }
     ],
     "triggers": [
       {
-        "id": "goal_hop_f",
+        "id": "fm_goal",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.2
+          "radiusTiles": 2.1
         },
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 25,
-            "row": 11
+            "col": 29,
+            "row": 10
           }
         }
       }
@@ -1167,8 +1688,7 @@
   {
     "id": 57,
     "themeId": "factory",
-    "name": "57. Cinta Engañosa III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "57. Casi Está",
     "grid": [
       "################################",
       "#..............................#",
@@ -1184,10 +1704,10 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######.................########",
+      "#######.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -1202,26 +1722,49 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "p_main",
+        "id": "f_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 19,
-        "toRow": 14,
-        "w": 3,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 180
+        "periodTicks": 150
       },
       {
-        "id": "s_mid",
+        "id": "f_p2",
+        "kind": "platform",
+        "fromCol": 16,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 14,
+        "w": 2.6,
+        "h": 0.7,
+        "periodTicks": 150,
+        "phaseTicks": 75
+      },
+      {
+        "id": "f_s1",
         "kind": "saw",
         "fromCol": 15,
-        "fromRow": 8,
+        "fromRow": 7.5,
         "toCol": 15,
-        "toRow": 12.5,
+        "toRow": 12.8,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 150
+        "periodTicks": 114
+      },
+      {
+        "id": "f_s2",
+        "kind": "saw",
+        "fromCol": 21,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 126
       }
     ],
     "triggers": []
@@ -1229,8 +1772,7 @@
   {
     "id": 58,
     "themeId": "factory",
-    "name": "58. Sierra Patrulla III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "58. Sin Prisa",
     "grid": [
       "################################",
       "#..............................#",
@@ -1242,10 +1784,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
+      "#........................#######",
       "################################",
       "################################",
       "################################",
@@ -1264,49 +1806,85 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "saw_0",
+        "id": "fs_0",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 13,
-        "toCol": 9,
-        "toRow": 9.5,
+        "toCol": 8,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 150,
+        "periodTicks": 114,
         "phaseTicks": 0
       },
       {
-        "id": "saw_1",
+        "id": "fs_1",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 12.2,
         "fromRow": 13,
-        "toCol": 14,
-        "toRow": 9.5,
+        "toCol": 12.2,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 166,
-        "phaseTicks": 30
+        "periodTicks": 122,
+        "phaseTicks": 24
       },
       {
-        "id": "saw_2",
+        "id": "fs_2",
         "kind": "saw",
-        "fromCol": 19,
+        "fromCol": 16.4,
         "fromRow": 13,
-        "toCol": 19,
-        "toRow": 9.5,
+        "toCol": 16.4,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 182,
-        "phaseTicks": 60
+        "periodTicks": 130,
+        "phaseTicks": 48
+      },
+      {
+        "id": "fs_3",
+        "kind": "saw",
+        "fromCol": 20.6,
+        "fromRow": 13,
+        "toCol": 20.6,
+        "toRow": 8.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 138,
+        "phaseTicks": 72
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "f_end_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 10,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 23,
+              "row": 13
+            }
+          ]
+        }
+      }
+    ]
   },
   {
     "id": 59,
     "themeId": "factory",
-    "name": "59. Elevador Gemelo III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "59. Calma",
     "grid": [
       "################################",
       "#..............................#",
@@ -1316,16 +1894,16 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
+      "#......................#########",
       "#......................#########",
       "#............#####.....#########",
       "#......................#########",
       "#......................#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######................#########",
+      "#######................#########",
+      "#######................#########",
+      "#######................#########"
     ],
     "spawns": {
       "p1": {
@@ -1340,27 +1918,38 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "elev_1",
+        "id": "el1",
         "kind": "platform",
-        "fromCol": 8.5,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 8.5,
+        "toCol": 8,
         "toRow": 11,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 170
+        "periodTicks": 140
       },
       {
-        "id": "elev_2",
+        "id": "el2",
         "kind": "platform",
         "fromCol": 18.8,
         "fromRow": 13.5,
         "toCol": 18.8,
-        "toRow": 10,
-        "w": 3,
+        "toRow": 9,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 170,
-        "phaseTicks": 85
+        "periodTicks": 140,
+        "phaseTicks": 45
+      },
+      {
+        "id": "el_s",
+        "kind": "saw",
+        "fromCol": 12,
+        "fromRow": 9.8,
+        "toCol": 18,
+        "toRow": 9.8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 124
       }
     ],
     "triggers": []
@@ -1368,8 +1957,7 @@
   {
     "id": 60,
     "themeId": "factory",
-    "name": "60. Prensa Retardada III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "60. Solo un Salto",
     "grid": [
       "################################",
       "#..............................#",
@@ -1379,15 +1967,15 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......################.......#",
-      "#.......################.......#",
+      "#.....####################.....#",
+      "#.....####################.....#",
       "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
       "################################",
-      "#################^^#############",
-      "################################",
+      "##########..........############",
+      "##########^^^^^^^^^^############",
       "################################"
     ],
     "spawns": {
@@ -1404,42 +1992,15 @@
     "movingEntities": [],
     "triggers": [
       {
-        "id": "delay_spikes_1",
+        "id": "dom_0",
         "once": true,
-        "delayTicks": 36,
+        "delayTicks": 12,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 7,
             "row": 11,
-            "w": 3,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "spawnSpikes",
-          "dir": "down",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 10,
-              "w": 3,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "delay_fake_floor",
-        "once": true,
-        "delayTicks": 32,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 15,
-            "row": 11,
-            "w": 3,
+            "w": 2,
             "h": 3
           },
           "who": "any"
@@ -1448,9 +2009,114 @@
           "type": "removeTiles",
           "tiles": [
             {
-              "col": 17,
+              "col": 10,
               "row": 14,
               "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_1",
+        "once": true,
+        "delayTicks": 22,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 8,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_2",
+        "once": true,
+        "delayTicks": 32,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 9,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 14,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_3",
+        "once": true,
+        "delayTicks": 42,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 10,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 16,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "press_c",
+        "once": true,
+        "delayTicks": 18,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 10,
+            "w": 4,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 10,
+              "w": 4,
               "h": 1
             }
           ]
@@ -1461,8 +2127,7 @@
   {
     "id": 61,
     "themeId": "factory",
-    "name": "61. Reloj de Sierras III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "61. Pista Segura",
     "grid": [
       "################################",
       "#..............................#",
@@ -1496,35 +2161,61 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "hsaw_1",
+        "id": "hs1",
         "kind": "saw",
-        "fromCol": 8,
+        "fromCol": 7,
         "fromRow": 13,
         "toCol": 17,
         "toRow": 13,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 180
+        "periodTicks": 132
       },
       {
-        "id": "hsaw_2",
+        "id": "hs2",
         "kind": "saw",
-        "fromCol": 18,
-        "fromRow": 10.5,
+        "fromCol": 16,
+        "fromRow": 10.6,
         "toCol": 25,
-        "toRow": 10.5,
+        "toRow": 10.6,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 160
+        "periodTicks": 114
+      },
+      {
+        "id": "hs3",
+        "kind": "saw",
+        "fromCol": 24,
+        "fromRow": 13,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 140
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "hs_hop",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 26,
+            "row": 13
+          }
+        }
+      }
+    ]
   },
   {
     "id": 62,
     "themeId": "factory",
-    "name": "62. Puente Grúa III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "62. Último Paso",
     "grid": [
       "################################",
       "#..............................#",
@@ -1564,21 +2255,32 @@
     ],
     "movingEntities": [
       {
-        "id": "crane_plat",
+        "id": "cr_p",
         "kind": "platform",
         "fromCol": 10,
         "fromRow": 14,
         "toCol": 18,
         "toRow": 14,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 160,
+        "periodTicks": 128,
         "triggerBit": 0
+      },
+      {
+        "id": "cr_s",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 8,
+        "toCol": 15,
+        "toRow": 13,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 120
       }
     ],
     "triggers": [
       {
-        "id": "crane_enable",
+        "id": "crane_on",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1593,14 +2295,32 @@
             }
           ]
         }
+      },
+      {
+        "id": "crane_troll",
+        "once": true,
+        "delayTicks": 40,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 6,
+              "row": 13
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 63,
     "themeId": "factory",
-    "name": "63. Túnel Industrial III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "63. Tranquilidad",
     "grid": [
       "################################",
       "#..............................#",
@@ -1612,10 +2332,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............B...............#",
-      "#..........##########..........#",
-      "#..........##########..........#",
-      "#..........##########.^^....G..#",
+      "#..............B............G..#",
+      "#..........##########...########",
+      "#..........##########...########",
+      "#..........##########^^^########",
       "################################",
       "################################",
       "################################",
@@ -1640,7 +2360,7 @@
     ],
     "movingEntities": [
       {
-        "id": "tunnel_saw",
+        "id": "f6_s1",
         "kind": "saw",
         "fromCol": 12,
         "fromRow": 10,
@@ -1648,12 +2368,23 @@
         "toRow": 10,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 170
+        "periodTicks": 124
+      },
+      {
+        "id": "f6_s2",
+        "kind": "saw",
+        "fromCol": 26,
+        "fromRow": 7,
+        "toCol": 26,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 120
       }
     ],
     "triggers": [
       {
-        "id": "stairs_f",
+        "id": "f6_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1672,14 +2403,36 @@
             }
           ]
         }
+      },
+      {
+        "id": "f6_rm",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 19,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "fakeFloor",
+          "tiles": [
+            {
+              "col": 20,
+              "row": 11
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 64,
     "themeId": "factory",
-    "name": "64. Fábrica Loca III",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "64. Nivel Amable",
     "grid": [
       "################################",
       "#..............................#",
@@ -1691,14 +2444,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.............####.....#########",
-      "#.............####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########"
+      "#.......................########",
+      "#.............###.......########",
+      "#.............###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########"
     ],
     "spawns": {
       "p1": {
@@ -1713,52 +2466,63 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "mix_p1",
+        "id": "fm_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
         "toCol": 11,
         "toRow": 12,
-        "w": 2.8,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 165
+        "periodTicks": 132
       },
       {
-        "id": "mix_p2",
+        "id": "fm_p2",
         "kind": "platform",
-        "fromCol": 18.5,
+        "fromCol": 18,
         "fromRow": 13.5,
-        "toCol": 20,
-        "toRow": 11.5,
-        "w": 2.8,
+        "toCol": 20.5,
+        "toRow": 11,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 165
+        "periodTicks": 132
       },
       {
-        "id": "mix_s",
+        "id": "fm_s1",
         "kind": "saw",
-        "fromCol": 16,
-        "fromRow": 8,
-        "toCol": 16,
+        "fromCol": 15.5,
+        "fromRow": 7.5,
+        "toCol": 15.5,
         "toRow": 11,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 150
+        "periodTicks": 114
+      },
+      {
+        "id": "fm_s2",
+        "kind": "saw",
+        "fromCol": 25,
+        "fromRow": 6,
+        "toCol": 25,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 126
       }
     ],
     "triggers": [
       {
-        "id": "goal_hop_f",
+        "id": "fm_goal",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.2
+          "radiusTiles": 2.1
         },
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 25,
-            "row": 11
+            "col": 29,
+            "row": 10
           }
         }
       }
@@ -1767,8 +2531,7 @@
   {
     "id": 65,
     "themeId": "factory",
-    "name": "65. Cinta Engañosa IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "65. Camino Recto",
     "grid": [
       "################################",
       "#..............................#",
@@ -1784,10 +2547,10 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######.................########",
+      "#######.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -1802,26 +2565,49 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "p_main",
+        "id": "f_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 19,
-        "toRow": 14,
-        "w": 3,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 160
+        "periodTicks": 133
       },
       {
-        "id": "s_mid",
+        "id": "f_p2",
+        "kind": "platform",
+        "fromCol": 16,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 14,
+        "w": 2.6,
+        "h": 0.7,
+        "periodTicks": 133,
+        "phaseTicks": 67
+      },
+      {
+        "id": "f_s1",
         "kind": "saw",
         "fromCol": 15,
-        "fromRow": 8,
+        "fromRow": 7.5,
         "toCol": 15,
-        "toRow": 12.5,
+        "toRow": 12.8,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 130
+        "periodTicks": 97
+      },
+      {
+        "id": "f_s2",
+        "kind": "saw",
+        "fromCol": 21,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 109
       }
     ],
     "triggers": []
@@ -1829,8 +2615,7 @@
   {
     "id": 66,
     "themeId": "factory",
-    "name": "66. Sierra Patrulla IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "66. Sin Trucos",
     "grid": [
       "################################",
       "#..............................#",
@@ -1842,10 +2627,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
+      "#........................#######",
       "################################",
       "################################",
       "################################",
@@ -1864,49 +2649,85 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "saw_0",
+        "id": "fs_0",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 13,
-        "toCol": 9,
-        "toRow": 9.5,
+        "toCol": 8,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 130,
+        "periodTicks": 97,
         "phaseTicks": 0
       },
       {
-        "id": "saw_1",
+        "id": "fs_1",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 12.2,
         "fromRow": 13,
-        "toCol": 14,
-        "toRow": 9.5,
+        "toCol": 12.2,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 146,
-        "phaseTicks": 30
+        "periodTicks": 105,
+        "phaseTicks": 24
       },
       {
-        "id": "saw_2",
+        "id": "fs_2",
         "kind": "saw",
-        "fromCol": 19,
+        "fromCol": 16.4,
         "fromRow": 13,
-        "toCol": 19,
-        "toRow": 9.5,
+        "toCol": 16.4,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 162,
-        "phaseTicks": 60
+        "periodTicks": 113,
+        "phaseTicks": 48
+      },
+      {
+        "id": "fs_3",
+        "kind": "saw",
+        "fromCol": 20.6,
+        "fromRow": 13,
+        "toCol": 20.6,
+        "toRow": 8.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 121,
+        "phaseTicks": 72
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "f_end_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 10,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 23,
+              "row": 13
+            }
+          ]
+        }
+      }
+    ]
   },
   {
     "id": 67,
     "themeId": "factory",
-    "name": "67. Elevador Gemelo IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "67. Directo a Meta",
     "grid": [
       "################################",
       "#..............................#",
@@ -1916,16 +2737,16 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
+      "#......................#########",
       "#......................#########",
       "#............#####.....#########",
       "#......................#########",
       "#......................#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######................#########",
+      "#######................#########",
+      "#######................#########",
+      "#######................#########"
     ],
     "spawns": {
       "p1": {
@@ -1940,27 +2761,38 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "elev_1",
+        "id": "el1",
         "kind": "platform",
-        "fromCol": 8.5,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 8.5,
+        "toCol": 8,
         "toRow": 11,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 150
+        "periodTicks": 123
       },
       {
-        "id": "elev_2",
+        "id": "el2",
         "kind": "platform",
         "fromCol": 18.8,
         "fromRow": 13.5,
         "toCol": 18.8,
-        "toRow": 10,
-        "w": 3,
+        "toRow": 9,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 150,
-        "phaseTicks": 75
+        "periodTicks": 123,
+        "phaseTicks": 45
+      },
+      {
+        "id": "el_s",
+        "kind": "saw",
+        "fromCol": 12,
+        "fromRow": 9.8,
+        "toCol": 18,
+        "toRow": 9.8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 107
       }
     ],
     "triggers": []
@@ -1968,8 +2800,7 @@
   {
     "id": 68,
     "themeId": "factory",
-    "name": "68. Prensa Retardada IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "68. Otro Intento",
     "grid": [
       "################################",
       "#..............................#",
@@ -1979,15 +2810,15 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......################.......#",
-      "#.......################.......#",
+      "#.....####################.....#",
+      "#.....####################.....#",
       "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
       "################################",
-      "#################^^#############",
-      "################################",
+      "##########..........############",
+      "##########^^^^^^^^^^############",
       "################################"
     ],
     "spawns": {
@@ -2004,42 +2835,15 @@
     "movingEntities": [],
     "triggers": [
       {
-        "id": "delay_spikes_1",
+        "id": "dom_0",
         "once": true,
-        "delayTicks": 30,
+        "delayTicks": 10,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 7,
             "row": 11,
-            "w": 3,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "spawnSpikes",
-          "dir": "down",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 10,
-              "w": 3,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "delay_fake_floor",
-        "once": true,
-        "delayTicks": 27,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 15,
-            "row": 11,
-            "w": 3,
+            "w": 2,
             "h": 3
           },
           "who": "any"
@@ -2048,9 +2852,114 @@
           "type": "removeTiles",
           "tiles": [
             {
-              "col": 17,
+              "col": 10,
               "row": 14,
               "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_1",
+        "once": true,
+        "delayTicks": 20,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 8,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_2",
+        "once": true,
+        "delayTicks": 30,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 9,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 14,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_3",
+        "once": true,
+        "delayTicks": 40,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 10,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 16,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "press_c",
+        "once": true,
+        "delayTicks": 14,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 10,
+            "w": 4,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 10,
+              "w": 4,
               "h": 1
             }
           ]
@@ -2061,8 +2970,7 @@
   {
     "id": 69,
     "themeId": "factory",
-    "name": "69. Reloj de Sierras IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "69. Pan Comido",
     "grid": [
       "################################",
       "#..............................#",
@@ -2096,35 +3004,61 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "hsaw_1",
+        "id": "hs1",
         "kind": "saw",
-        "fromCol": 8,
+        "fromCol": 7,
         "fromRow": 13,
         "toCol": 17,
         "toRow": 13,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 160
+        "periodTicks": 115
       },
       {
-        "id": "hsaw_2",
+        "id": "hs2",
         "kind": "saw",
-        "fromCol": 18,
-        "fromRow": 10.5,
+        "fromCol": 16,
+        "fromRow": 10.6,
         "toCol": 25,
-        "toRow": 10.5,
+        "toRow": 10.6,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 140
+        "periodTicks": 97
+      },
+      {
+        "id": "hs3",
+        "kind": "saw",
+        "fromCol": 24,
+        "fromRow": 13,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 123
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "hs_hop",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 26,
+            "row": 13
+          }
+        }
+      }
+    ]
   },
   {
     "id": 70,
     "themeId": "factory",
-    "name": "70. Puente Grúa IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "70. Bienvenidos",
     "grid": [
       "################################",
       "#..............................#",
@@ -2164,21 +3098,32 @@
     ],
     "movingEntities": [
       {
-        "id": "crane_plat",
+        "id": "cr_p",
         "kind": "platform",
         "fromCol": 10,
         "fromRow": 14,
         "toCol": 18,
         "toRow": 14,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 140,
+        "periodTicks": 111,
         "triggerBit": 0
+      },
+      {
+        "id": "cr_s",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 8,
+        "toCol": 15,
+        "toRow": 13,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 103
       }
     ],
     "triggers": [
       {
-        "id": "crane_enable",
+        "id": "crane_on",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2193,14 +3138,32 @@
             }
           ]
         }
+      },
+      {
+        "id": "crane_troll",
+        "once": true,
+        "delayTicks": 34,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 6,
+              "row": 13
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 71,
     "themeId": "factory",
-    "name": "71. Túnel Industrial IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "71. Qué Suerte",
     "grid": [
       "################################",
       "#..............................#",
@@ -2212,10 +3175,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............B...............#",
-      "#..........##########..........#",
-      "#..........##########..........#",
-      "#..........##########.^^....G..#",
+      "#..............B............G..#",
+      "#..........##########...########",
+      "#..........##########...########",
+      "#..........##########^^^########",
       "################################",
       "################################",
       "################################",
@@ -2240,7 +3203,7 @@
     ],
     "movingEntities": [
       {
-        "id": "tunnel_saw",
+        "id": "f6_s1",
         "kind": "saw",
         "fromCol": 12,
         "fromRow": 10,
@@ -2248,12 +3211,23 @@
         "toRow": 10,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 150
+        "periodTicks": 107
+      },
+      {
+        "id": "f6_s2",
+        "kind": "saw",
+        "fromCol": 26,
+        "fromRow": 7,
+        "toCol": 26,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 103
       }
     ],
     "triggers": [
       {
-        "id": "stairs_f",
+        "id": "f6_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2272,14 +3246,36 @@
             }
           ]
         }
+      },
+      {
+        "id": "f6_rm",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 19,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "fakeFloor",
+          "tiles": [
+            {
+              "col": 20,
+              "row": 11
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 72,
     "themeId": "factory",
-    "name": "72. Fábrica Loca IIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "72. Poca Cosa",
     "grid": [
       "################################",
       "#..............................#",
@@ -2291,14 +3287,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.............####.....#########",
-      "#.............####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########"
+      "#.......................########",
+      "#.............###.......########",
+      "#.............###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########"
     ],
     "spawns": {
       "p1": {
@@ -2313,52 +3309,63 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "mix_p1",
+        "id": "fm_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
         "toCol": 11,
         "toRow": 12,
-        "w": 2.8,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 145
+        "periodTicks": 115
       },
       {
-        "id": "mix_p2",
+        "id": "fm_p2",
         "kind": "platform",
-        "fromCol": 18.5,
+        "fromCol": 18,
         "fromRow": 13.5,
-        "toCol": 20,
-        "toRow": 11.5,
-        "w": 2.8,
+        "toCol": 20.5,
+        "toRow": 11,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 145
+        "periodTicks": 115
       },
       {
-        "id": "mix_s",
+        "id": "fm_s1",
         "kind": "saw",
-        "fromCol": 16,
-        "fromRow": 8,
-        "toCol": 16,
+        "fromCol": 15.5,
+        "fromRow": 7.5,
+        "toCol": 15.5,
         "toRow": 11,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 130
+        "periodTicks": 97
+      },
+      {
+        "id": "fm_s2",
+        "kind": "saw",
+        "fromCol": 25,
+        "fromRow": 6,
+        "toCol": 25,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 109
       }
     ],
     "triggers": [
       {
-        "id": "goal_hop_f",
+        "id": "fm_goal",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.2
+          "radiusTiles": 2.1
         },
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 25,
-            "row": 11
+            "col": 29,
+            "row": 10
           }
         }
       }
@@ -2367,8 +3374,7 @@
   {
     "id": 73,
     "themeId": "factory",
-    "name": "73. Cinta Engañosa IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "73. Suerte Doble",
     "grid": [
       "################################",
       "#..............................#",
@@ -2384,10 +3390,10 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######.................########",
+      "#######.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -2402,26 +3408,49 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "p_main",
+        "id": "f_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 19,
-        "toRow": 14,
-        "w": 3,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 140
+        "periodTicks": 116
       },
       {
-        "id": "s_mid",
+        "id": "f_p2",
+        "kind": "platform",
+        "fromCol": 16,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 14,
+        "w": 2.6,
+        "h": 0.7,
+        "periodTicks": 116,
+        "phaseTicks": 58
+      },
+      {
+        "id": "f_s1",
         "kind": "saw",
         "fromCol": 15,
-        "fromRow": 8,
+        "fromRow": 7.5,
         "toCol": 15,
-        "toRow": 12.5,
+        "toRow": 12.8,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 110
+        "periodTicks": 80
+      },
+      {
+        "id": "f_s2",
+        "kind": "saw",
+        "fromCol": 21,
+        "fromRow": 12.5,
+        "toCol": 21,
+        "toRow": 8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 92
       }
     ],
     "triggers": []
@@ -2429,8 +3458,7 @@
   {
     "id": 74,
     "themeId": "factory",
-    "name": "74. Sierra Patrulla IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "74. Por Aquí",
     "grid": [
       "################################",
       "#..............................#",
@@ -2442,10 +3470,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
+      "#........................#######",
       "################################",
       "################################",
       "################################",
@@ -2464,61 +3492,85 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "saw_0",
+        "id": "fs_0",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 13,
-        "toCol": 9,
-        "toRow": 9.5,
+        "toCol": 8,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 110,
+        "periodTicks": 80,
         "phaseTicks": 0
       },
       {
-        "id": "saw_1",
+        "id": "fs_1",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 12.2,
         "fromRow": 13,
-        "toCol": 14,
-        "toRow": 9.5,
+        "toCol": 12.2,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 126,
-        "phaseTicks": 30
+        "periodTicks": 88,
+        "phaseTicks": 24
       },
       {
-        "id": "saw_2",
+        "id": "fs_2",
         "kind": "saw",
-        "fromCol": 19,
+        "fromCol": 16.4,
         "fromRow": 13,
-        "toCol": 19,
-        "toRow": 9.5,
+        "toCol": 16.4,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 142,
-        "phaseTicks": 60
+        "periodTicks": 96,
+        "phaseTicks": 48
       },
       {
-        "id": "saw_3",
+        "id": "fs_3",
         "kind": "saw",
-        "fromCol": 24,
+        "fromCol": 20.6,
         "fromRow": 13,
-        "toCol": 24,
-        "toRow": 9.5,
+        "toCol": 20.6,
+        "toRow": 8.5,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 158,
-        "phaseTicks": 90
+        "periodTicks": 104,
+        "phaseTicks": 72
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "f_end_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 10,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 23,
+              "row": 13
+            }
+          ]
+        }
+      }
+    ]
   },
   {
     "id": 75,
     "themeId": "factory",
-    "name": "75. Elevador Gemelo IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "75. No Mires",
     "grid": [
       "################################",
       "#..............................#",
@@ -2528,16 +3580,16 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
+      "#......................#########",
       "#......................#########",
       "#............#####.....#########",
       "#......................#########",
       "#......................#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########",
-      "########...............#########"
+      "#######................#########",
+      "#######................#########",
+      "#######................#########",
+      "#######................#########"
     ],
     "spawns": {
       "p1": {
@@ -2552,27 +3604,38 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "elev_1",
+        "id": "el1",
         "kind": "platform",
-        "fromCol": 8.5,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 8.5,
+        "toCol": 8,
         "toRow": 11,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 130
+        "periodTicks": 106
       },
       {
-        "id": "elev_2",
+        "id": "el2",
         "kind": "platform",
         "fromCol": 18.8,
         "fromRow": 13.5,
         "toCol": 18.8,
-        "toRow": 10,
-        "w": 3,
+        "toRow": 9,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 130,
-        "phaseTicks": 65
+        "periodTicks": 106,
+        "phaseTicks": 45
+      },
+      {
+        "id": "el_s",
+        "kind": "saw",
+        "fromCol": 12,
+        "fromRow": 9.8,
+        "toCol": 18,
+        "toRow": 9.8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 90
       }
     ],
     "triggers": []
@@ -2580,8 +3643,7 @@
   {
     "id": 76,
     "themeId": "factory",
-    "name": "76. Prensa Retardada IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "76. Paseo Inocente",
     "grid": [
       "################################",
       "#..............................#",
@@ -2591,15 +3653,15 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......################.......#",
-      "#.......################.......#",
+      "#.....####################.....#",
+      "#.....####################.....#",
       "#..............................#",
       "#...........................G..#",
-      "#.......................########",
-      "#.......................########",
+      "#........................#######",
+      "#........................#######",
       "################################",
-      "#################^^#############",
-      "################################",
+      "##########..........############",
+      "##########^^^^^^^^^^############",
       "################################"
     ],
     "spawns": {
@@ -2616,42 +3678,15 @@
     "movingEntities": [],
     "triggers": [
       {
-        "id": "delay_spikes_1",
+        "id": "dom_0",
         "once": true,
-        "delayTicks": 24,
+        "delayTicks": 8,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 7,
             "row": 11,
-            "w": 3,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "spawnSpikes",
-          "dir": "down",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 10,
-              "w": 3,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "delay_fake_floor",
-        "once": true,
-        "delayTicks": 22,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 15,
-            "row": 11,
-            "w": 3,
+            "w": 2,
             "h": 3
           },
           "who": "any"
@@ -2660,9 +3695,114 @@
           "type": "removeTiles",
           "tiles": [
             {
-              "col": 17,
+              "col": 10,
               "row": 14,
               "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_1",
+        "once": true,
+        "delayTicks": 18,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 8,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_2",
+        "once": true,
+        "delayTicks": 28,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 9,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 14,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "dom_3",
+        "once": true,
+        "delayTicks": 38,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 10,
+            "row": 11,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "removeTiles",
+          "tiles": [
+            {
+              "col": 16,
+              "row": 14,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "press_c",
+        "once": true,
+        "delayTicks": 10,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 10,
+            "w": 4,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 12,
+              "row": 10,
+              "w": 4,
               "h": 1
             }
           ]
@@ -2673,8 +3813,7 @@
   {
     "id": 77,
     "themeId": "factory",
-    "name": "77. Reloj de Sierras IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "77. Fácil, ¿No?",
     "grid": [
       "################################",
       "#..............................#",
@@ -2708,35 +3847,61 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "hsaw_1",
+        "id": "hs1",
         "kind": "saw",
-        "fromCol": 8,
+        "fromCol": 7,
         "fromRow": 13,
         "toCol": 17,
         "toRow": 13,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 140
+        "periodTicks": 98
       },
       {
-        "id": "hsaw_2",
+        "id": "hs2",
         "kind": "saw",
-        "fromCol": 18,
-        "fromRow": 10.5,
+        "fromCol": 16,
+        "fromRow": 10.6,
         "toCol": 25,
-        "toRow": 10.5,
+        "toRow": 10.6,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 120
+        "periodTicks": 80
+      },
+      {
+        "id": "hs3",
+        "kind": "saw",
+        "fromCol": 24,
+        "fromRow": 13,
+        "toCol": 14,
+        "toRow": 13,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 106
       }
     ],
-    "triggers": []
+    "triggers": [
+      {
+        "id": "hs_hop",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 26,
+            "row": 13
+          }
+        }
+      }
+    ]
   },
   {
     "id": 78,
     "themeId": "factory",
-    "name": "78. Puente Grúa IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "78. Nada Raro",
     "grid": [
       "################################",
       "#..............................#",
@@ -2776,21 +3941,32 @@
     ],
     "movingEntities": [
       {
-        "id": "crane_plat",
+        "id": "cr_p",
         "kind": "platform",
         "fromCol": 10,
         "fromRow": 14,
         "toCol": 18,
         "toRow": 14,
-        "w": 3,
+        "w": 2.6,
         "h": 0.7,
-        "periodTicks": 120,
+        "periodTicks": 94,
         "triggerBit": 0
+      },
+      {
+        "id": "cr_s",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 8,
+        "toCol": 15,
+        "toRow": 13,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 86
       }
     ],
     "triggers": [
       {
-        "id": "crane_enable",
+        "id": "crane_on",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2805,14 +3981,32 @@
             }
           ]
         }
+      },
+      {
+        "id": "crane_troll",
+        "once": true,
+        "delayTicks": 28,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 6,
+              "row": 13
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 79,
     "themeId": "factory",
-    "name": "79. Túnel Industrial IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "79. Confía",
     "grid": [
       "################################",
       "#..............................#",
@@ -2824,10 +4018,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............B...............#",
-      "#..........##########..........#",
-      "#..........##########..........#",
-      "#..........##########.^^....G..#",
+      "#..............B............G..#",
+      "#..........##########...########",
+      "#..........##########...########",
+      "#..........##########^^^########",
       "################################",
       "################################",
       "################################",
@@ -2852,7 +4046,7 @@
     ],
     "movingEntities": [
       {
-        "id": "tunnel_saw",
+        "id": "f6_s1",
         "kind": "saw",
         "fromCol": 12,
         "fromRow": 10,
@@ -2860,12 +4054,23 @@
         "toRow": 10,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 130
+        "periodTicks": 90
+      },
+      {
+        "id": "f6_s2",
+        "kind": "saw",
+        "fromCol": 26,
+        "fromRow": 7,
+        "toCol": 26,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 86
       }
     ],
     "triggers": [
       {
-        "id": "stairs_f",
+        "id": "f6_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2884,14 +4089,36 @@
             }
           ]
         }
+      },
+      {
+        "id": "f6_rm",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 19,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "fakeFloor",
+          "tiles": [
+            {
+              "col": 20,
+              "row": 11
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 80,
     "themeId": "factory",
-    "name": "80. Fábrica Loca IIIII",
-    "subtitle": "Fábrica Mecánica · Sincroniza con las sierras",
+    "name": "80. Todo Bien",
     "grid": [
       "################################",
       "#..............................#",
@@ -2903,14 +4130,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..............................#",
       "#...........................G..#",
-      "#.............####.....#########",
-      "#.............####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########",
-      "########......####.....#########"
+      "#.......................########",
+      "#.............###.......########",
+      "#.............###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########",
+      "#######.......###.......########"
     ],
     "spawns": {
       "p1": {
@@ -2925,52 +4152,63 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "mix_p1",
+        "id": "fm_p1",
         "kind": "platform",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
         "toCol": 11,
         "toRow": 12,
-        "w": 2.8,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 125
+        "periodTicks": 98
       },
       {
-        "id": "mix_p2",
+        "id": "fm_p2",
         "kind": "platform",
-        "fromCol": 18.5,
+        "fromCol": 18,
         "fromRow": 13.5,
-        "toCol": 20,
-        "toRow": 11.5,
-        "w": 2.8,
+        "toCol": 20.5,
+        "toRow": 11,
+        "w": 2.5,
         "h": 0.7,
-        "periodTicks": 125
+        "periodTicks": 98
       },
       {
-        "id": "mix_s",
+        "id": "fm_s1",
         "kind": "saw",
-        "fromCol": 16,
-        "fromRow": 8,
-        "toCol": 16,
+        "fromCol": 15.5,
+        "fromRow": 7.5,
+        "toCol": 15.5,
         "toRow": 11,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 110
+        "periodTicks": 80
+      },
+      {
+        "id": "fm_s2",
+        "kind": "saw",
+        "fromCol": 25,
+        "fromRow": 6,
+        "toCol": 25,
+        "toRow": 10,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 92
       }
     ],
     "triggers": [
       {
-        "id": "goal_hop_f",
+        "id": "fm_goal",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.2
+          "radiusTiles": 2.1
         },
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 25,
-            "row": 11
+            "col": 29,
+            "row": 10
           }
         }
       }

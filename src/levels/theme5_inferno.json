@@ -2,8 +2,7 @@
   {
     "id": 161,
     "themeId": "inferno",
-    "name": "161. Espejo Infernal",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "161. Camino Recto",
     "grid": [
       "################################",
       "#..............................#",
@@ -19,7 +18,7 @@
       "#..............B..B.........G..#",
       "#............#######....########",
       "#............#######....########",
-      "#.........^..#######....########",
+      "#........^^..#######....########",
       "################################",
       "################################",
       "################################"
@@ -50,15 +49,15 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "inv_on",
+        "id": "ii1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 6,
-            "row": 11,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
@@ -68,7 +67,7 @@
         }
       },
       {
-        "id": "st_inf",
+        "id": "ii_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -89,7 +88,7 @@
         }
       },
       {
-        "id": "inv_off",
+        "id": "ii_off",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -99,14 +98,31 @@
           "type": "invertControls",
           "active": false
         }
+      },
+      {
+        "id": "ii_end",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
       }
     ]
   },
   {
     "id": 162,
     "themeId": "inferno",
-    "name": "162. Atados Juntos",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "162. Sin Trucos",
     "grid": [
       "################################",
       "#..............................#",
@@ -122,7 +138,7 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.........^^......^^........G..#",
+      "#........^^......^^....^^...G..#",
       "################################",
       "################################",
       "################################"
@@ -140,25 +156,36 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "inf_saw",
+        "id": "is_a",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 13,
         "fromRow": 10,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 140
+        "periodTicks": 118
+      },
+      {
+        "id": "is_b",
+        "kind": "saw",
+        "fromCol": 20,
+        "fromRow": 14,
+        "toCol": 20,
+        "toRow": 10,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 118
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "sep_invert",
+        "id": "tight_rope",
         "once": false,
         "condition": {
           "type": "onPlayerSeparated",
-          "maxDistTiles": 8
+          "maxDistTiles": 6.4
         },
         "action": {
           "type": "invertControls",
@@ -170,8 +197,7 @@
   {
     "id": 163,
     "themeId": "inferno",
-    "name": "163. Hielo en Llamas",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "163. Directo a Meta",
     "grid": [
       "################################",
       "#..............................#",
@@ -188,7 +214,7 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "######IIIIIIIIIIIIIIIIIII#######",
+      "######IIIIIIIIIIIIIIIIIIII######",
       "################################",
       "################################"
     ],
@@ -204,10 +230,20 @@
     },
     "buttons": [],
     "movingEntities": [],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ih_l",
+        "orientation": "v",
+        "col": 18,
+        "row": 1,
+        "length": 14,
+        "onTicks": 36,
+        "offTicks": 68
+      }
+    ],
     "triggers": [
       {
-        "id": "ice_inv",
+        "id": "ih_i",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -225,12 +261,12 @@
         }
       },
       {
-        "id": "ice_w",
+        "id": "ih_w",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 14,
+            "col": 12,
             "row": 11,
             "w": 3,
             "h": 4
@@ -239,7 +275,22 @@
         },
         "action": {
           "type": "setWind",
-          "vx": 45
+          "vx": 60
+        }
+      },
+      {
+        "id": "ih_r",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -247,8 +298,7 @@
   {
     "id": 164,
     "themeId": "inferno",
-    "name": "164. Sierras del Revés",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "164. Otro Intento",
     "grid": [
       "################################",
       "#..............................#",
@@ -282,37 +332,48 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "si_1",
+        "id": "ms1",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 130
+        "periodTicks": 118
       },
       {
-        "id": "si_2",
+        "id": "ms2",
         "kind": "saw",
-        "fromCol": 17,
+        "fromCol": 15,
+        "fromRow": 10.5,
+        "toCol": 20,
+        "toRow": 10.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 118
+      },
+      {
+        "id": "ms3",
+        "kind": "saw",
+        "fromCol": 18,
         "fromRow": 14,
-        "toCol": 23,
+        "toCol": 24,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 120
+        "periodTicks": 118
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "si_inv",
+        "id": "ms_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 12,
             "row": 10,
             "w": 2,
             "h": 5
@@ -323,14 +384,31 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "ms_un",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 24,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
       }
     ]
   },
   {
     "id": 165,
     "themeId": "inferno",
-    "name": "165. Puerta Rebelde",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "165. Pan Comido",
     "grid": [
       "################################",
       "#..............................#",
@@ -345,8 +423,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..................#############",
-      "#.............G....###^^########",
+      "#.................##############",
+      "#...........G.....###^^#########",
       "################################",
       "################################",
       "################################"
@@ -366,12 +444,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "reb_1",
+        "id": "tr_g1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 12,
+            "col": 10,
             "row": 11,
             "w": 3,
             "h": 4
@@ -381,18 +459,18 @@
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 21,
+            "col": 20,
             "row": 12
           }
         }
       },
       {
-        "id": "reb_fake",
+        "id": "tr_ff",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 19,
+            "col": 18,
             "row": 10,
             "w": 2,
             "h": 3
@@ -403,14 +481,14 @@
           "type": "fakeFloor",
           "tiles": [
             {
-              "col": 22,
+              "col": 21,
               "row": 13
             }
           ]
         }
       },
       {
-        "id": "reb_2",
+        "id": "tr_g2",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -423,14 +501,30 @@
             "row": 12
           }
         }
+      },
+      {
+        "id": "tr_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
       }
     ]
   },
   {
     "id": 166,
     "themeId": "inferno",
-    "name": "166. Salto Invertido",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "166. Bienvenidos",
     "grid": [
       "################################",
       "#..............................#",
@@ -465,18 +559,27 @@
     "movingEntities": [],
     "lasers": [
       {
-        "id": "il1",
+        "id": "il_1",
         "orientation": "v",
         "col": 21,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 86
+        "onTicks": 38,
+        "offTicks": 68
+      },
+      {
+        "id": "il_2",
+        "orientation": "h",
+        "col": 10,
+        "row": 7,
+        "length": 14,
+        "onTicks": 34,
+        "offTicks": 78
       }
     ],
     "triggers": [
       {
-        "id": "ij_inv",
+        "id": "il_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -492,14 +595,49 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "il_grav",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": true
+        }
+      },
+      {
+        "id": "il_ug",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 1,
+            "w": 4,
+            "h": 6
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": false
+        }
       }
     ]
   },
   {
     "id": 167,
     "themeId": "inferno",
-    "name": "167. Prueba de Fe",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "167. Qué Suerte",
     "grid": [
       "################################",
       "#..............................#",
@@ -515,10 +653,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B................B..G..#",
-      "##########...........###########",
-      "##########...........###########",
-      "##########...........###########"
+      "#......B.................B..G..#",
+      "#########............###########",
+      "#########............###########",
+      "#########............###########"
     ],
     "spawns": {
       "p1": {
@@ -533,7 +671,7 @@
     "buttons": [
       {
         "id": "b1",
-        "col": 8,
+        "col": 7,
         "row": 14
       },
       {
@@ -542,11 +680,23 @@
         "row": 14
       }
     ],
-    "movingEntities": [],
+    "movingEntities": [
+      {
+        "id": "ib_s",
+        "kind": "saw",
+        "fromCol": 14,
+        "fromRow": 9,
+        "toCol": 14,
+        "toRow": 13.5,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 118
+      }
+    ],
     "lasers": [],
     "triggers": [
       {
-        "id": "f_br",
+        "id": "ib_on",
         "once": false,
         "condition": {
           "type": "onButtonPress",
@@ -556,16 +706,16 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_sp",
+        "id": "ib_off",
         "once": false,
         "condition": {
           "type": "onButtonRelease",
@@ -576,16 +726,16 @@
           "dir": "up",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_rescue",
+        "id": "ib_res",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -595,20 +745,20 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 12,
+              "col": 11,
               "row": 13,
-              "w": 7,
+              "w": 8,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_swap",
+        "id": "ib_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.5
+          "radiusTiles": 2.3
         },
         "action": {
           "type": "swapPlayers"
@@ -619,8 +769,7 @@
   {
     "id": 168,
     "themeId": "inferno",
-    "name": "168. Corona del Diablo",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "168. Poca Cosa",
     "grid": [
       "################################",
       "#..............................#",
@@ -662,7 +811,7 @@
         "toRow": 8,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 125
+        "periodTicks": 118
       }
     ],
     "lasers": [
@@ -673,10 +822,37 @@
         "row": 1,
         "length": 14,
         "onTicks": 38,
-        "offTicks": 84
+        "offTicks": 68
+      },
+      {
+        "id": "cl2",
+        "orientation": "h",
+        "col": 14,
+        "row": 6,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 78
       }
     ],
     "triggers": [
+      {
+        "id": "c_w",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 6,
+            "row": 11,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "setWind",
+          "vx": 58
+        }
+      },
       {
         "id": "c_inv",
         "once": true,
@@ -693,6 +869,23 @@
         "action": {
           "type": "invertControls",
           "active": true
+        }
+      },
+      {
+        "id": "c_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 20,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
         }
       },
       {
@@ -733,8 +926,7 @@
   {
     "id": 169,
     "themeId": "inferno",
-    "name": "169. Espejo Infernal II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "169. Suerte Doble",
     "grid": [
       "################################",
       "#..............................#",
@@ -750,7 +942,7 @@
       "#..............B..B.........G..#",
       "#............#######....########",
       "#............#######....########",
-      "#.........^..#######....########",
+      "#........^^..#######....########",
       "################################",
       "################################",
       "################################"
@@ -781,15 +973,15 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "inv_on",
+        "id": "ii1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 6,
-            "row": 11,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
@@ -799,7 +991,7 @@
         }
       },
       {
-        "id": "st_inf",
+        "id": "ii_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -820,7 +1012,7 @@
         }
       },
       {
-        "id": "inv_off",
+        "id": "ii_off",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -830,14 +1022,31 @@
           "type": "invertControls",
           "active": false
         }
+      },
+      {
+        "id": "ii_end",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
       }
     ]
   },
   {
     "id": 170,
     "themeId": "inferno",
-    "name": "170. Atados Juntos II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "170. Por Aquí",
     "grid": [
       "################################",
       "#..............................#",
@@ -853,7 +1062,7 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.........^^......^^........G..#",
+      "#........^^......^^....^^...G..#",
       "################################",
       "################################",
       "################################"
@@ -871,25 +1080,36 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "inf_saw",
+        "id": "is_a",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 13,
         "fromRow": 10,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 128
+        "periodTicks": 107
+      },
+      {
+        "id": "is_b",
+        "kind": "saw",
+        "fromCol": 20,
+        "fromRow": 14,
+        "toCol": 20,
+        "toRow": 10,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 107
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "sep_invert",
+        "id": "tight_rope",
         "once": false,
         "condition": {
           "type": "onPlayerSeparated",
-          "maxDistTiles": 8
+          "maxDistTiles": 6
         },
         "action": {
           "type": "invertControls",
@@ -901,8 +1121,7 @@
   {
     "id": 171,
     "themeId": "inferno",
-    "name": "171. Hielo en Llamas II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "171. No Mires",
     "grid": [
       "################################",
       "#..............................#",
@@ -919,7 +1138,7 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "######IIIIIIIIIIIIIIIIIII#######",
+      "######IIIIIIIIIIIIIIIIIIII######",
       "################################",
       "################################"
     ],
@@ -935,10 +1154,20 @@
     },
     "buttons": [],
     "movingEntities": [],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ih_l",
+        "orientation": "v",
+        "col": 18,
+        "row": 1,
+        "length": 14,
+        "onTicks": 36,
+        "offTicks": 62
+      }
+    ],
     "triggers": [
       {
-        "id": "ice_inv",
+        "id": "ih_i",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -956,12 +1185,12 @@
         }
       },
       {
-        "id": "ice_w",
+        "id": "ih_w",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 14,
+            "col": 12,
             "row": 11,
             "w": 3,
             "h": 4
@@ -970,7 +1199,22 @@
         },
         "action": {
           "type": "setWind",
-          "vx": 53
+          "vx": 66
+        }
+      },
+      {
+        "id": "ih_r",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -978,8 +1222,7 @@
   {
     "id": 172,
     "themeId": "inferno",
-    "name": "172. Sierras del Revés II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "172. Paseo Inocente",
     "grid": [
       "################################",
       "#..............................#",
@@ -1013,37 +1256,48 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "si_1",
+        "id": "ms1",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 118
+        "periodTicks": 107
       },
       {
-        "id": "si_2",
+        "id": "ms2",
         "kind": "saw",
-        "fromCol": 17,
+        "fromCol": 15,
+        "fromRow": 10.5,
+        "toCol": 20,
+        "toRow": 10.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 107
+      },
+      {
+        "id": "ms3",
+        "kind": "saw",
+        "fromCol": 18,
         "fromRow": 14,
-        "toCol": 23,
+        "toCol": 24,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 110
+        "periodTicks": 107
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "si_inv",
+        "id": "ms_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 12,
             "row": 10,
             "w": 2,
             "h": 5
@@ -1054,14 +1308,31 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "ms_un",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 24,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
       }
     ]
   },
   {
     "id": 173,
     "themeId": "inferno",
-    "name": "173. Puerta Rebelde II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "173. Fácil, ¿No?",
     "grid": [
       "################################",
       "#..............................#",
@@ -1076,8 +1347,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..................#############",
-      "#.............G....###^^########",
+      "#.................##############",
+      "#...........G.....###^^#########",
       "################################",
       "################################",
       "################################"
@@ -1097,12 +1368,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "reb_1",
+        "id": "tr_g1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 12,
+            "col": 10,
             "row": 11,
             "w": 3,
             "h": 4
@@ -1112,18 +1383,18 @@
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 21,
+            "col": 20,
             "row": 12
           }
         }
       },
       {
-        "id": "reb_fake",
+        "id": "tr_ff",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 19,
+            "col": 18,
             "row": 10,
             "w": 2,
             "h": 3
@@ -1134,14 +1405,14 @@
           "type": "fakeFloor",
           "tiles": [
             {
-              "col": 22,
+              "col": 21,
               "row": 13
             }
           ]
         }
       },
       {
-        "id": "reb_2",
+        "id": "tr_g2",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -1154,14 +1425,30 @@
             "row": 12
           }
         }
+      },
+      {
+        "id": "tr_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
       }
     ]
   },
   {
     "id": 174,
     "themeId": "inferno",
-    "name": "174. Salto Invertido II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "174. Nada Raro",
     "grid": [
       "################################",
       "#..............................#",
@@ -1196,18 +1483,27 @@
     "movingEntities": [],
     "lasers": [
       {
-        "id": "il1",
+        "id": "il_1",
         "orientation": "v",
         "col": 21,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 78
+        "onTicks": 38,
+        "offTicks": 62
+      },
+      {
+        "id": "il_2",
+        "orientation": "h",
+        "col": 10,
+        "row": 7,
+        "length": 14,
+        "onTicks": 34,
+        "offTicks": 72
       }
     ],
     "triggers": [
       {
-        "id": "ij_inv",
+        "id": "il_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1223,14 +1519,49 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "il_grav",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": true
+        }
+      },
+      {
+        "id": "il_ug",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 1,
+            "w": 4,
+            "h": 6
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": false
+        }
       }
     ]
   },
   {
     "id": 175,
     "themeId": "inferno",
-    "name": "175. Prueba de Fe II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "175. Confía",
     "grid": [
       "################################",
       "#..............................#",
@@ -1246,10 +1577,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B................B..G..#",
-      "##########...........###########",
-      "##########...........###########",
-      "##########...........###########"
+      "#......B.................B..G..#",
+      "#########............###########",
+      "#########............###########",
+      "#########............###########"
     ],
     "spawns": {
       "p1": {
@@ -1264,7 +1595,7 @@
     "buttons": [
       {
         "id": "b1",
-        "col": 8,
+        "col": 7,
         "row": 14
       },
       {
@@ -1273,11 +1604,23 @@
         "row": 14
       }
     ],
-    "movingEntities": [],
+    "movingEntities": [
+      {
+        "id": "ib_s",
+        "kind": "saw",
+        "fromCol": 14,
+        "fromRow": 9,
+        "toCol": 14,
+        "toRow": 13.5,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 107
+      }
+    ],
     "lasers": [],
     "triggers": [
       {
-        "id": "f_br",
+        "id": "ib_on",
         "once": false,
         "condition": {
           "type": "onButtonPress",
@@ -1287,16 +1630,16 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_sp",
+        "id": "ib_off",
         "once": false,
         "condition": {
           "type": "onButtonRelease",
@@ -1307,16 +1650,16 @@
           "dir": "up",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_rescue",
+        "id": "ib_res",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1326,20 +1669,20 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 12,
+              "col": 11,
               "row": 13,
-              "w": 7,
+              "w": 8,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_swap",
+        "id": "ib_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.5
+          "radiusTiles": 2.3
         },
         "action": {
           "type": "swapPlayers"
@@ -1350,8 +1693,7 @@
   {
     "id": 176,
     "themeId": "inferno",
-    "name": "176. Corona del Diablo II",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "176. Todo Bien",
     "grid": [
       "################################",
       "#..............................#",
@@ -1393,7 +1735,7 @@
         "toRow": 8,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 115
+        "periodTicks": 107
       }
     ],
     "lasers": [
@@ -1404,10 +1746,37 @@
         "row": 1,
         "length": 14,
         "onTicks": 38,
-        "offTicks": 76
+        "offTicks": 62
+      },
+      {
+        "id": "cl2",
+        "orientation": "h",
+        "col": 14,
+        "row": 6,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 72
       }
     ],
     "triggers": [
+      {
+        "id": "c_w",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 6,
+            "row": 11,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "setWind",
+          "vx": 58
+        }
+      },
       {
         "id": "c_inv",
         "once": true,
@@ -1424,6 +1793,23 @@
         "action": {
           "type": "invertControls",
           "active": true
+        }
+      },
+      {
+        "id": "c_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 20,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
         }
       },
       {
@@ -1464,8 +1850,7 @@
   {
     "id": 177,
     "themeId": "inferno",
-    "name": "177. Espejo Infernal III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "177. Casi Está",
     "grid": [
       "################################",
       "#..............................#",
@@ -1481,7 +1866,7 @@
       "#..............B..B.........G..#",
       "#............#######....########",
       "#............#######....########",
-      "#.........^..#######....########",
+      "#........^^..#######....########",
       "################################",
       "################################",
       "################################"
@@ -1512,15 +1897,15 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "inv_on",
+        "id": "ii1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 6,
-            "row": 11,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
@@ -1530,7 +1915,7 @@
         }
       },
       {
-        "id": "st_inf",
+        "id": "ii_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1551,7 +1936,7 @@
         }
       },
       {
-        "id": "inv_off",
+        "id": "ii_off",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1561,14 +1946,31 @@
           "type": "invertControls",
           "active": false
         }
+      },
+      {
+        "id": "ii_end",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
       }
     ]
   },
   {
     "id": 178,
     "themeId": "inferno",
-    "name": "178. Atados Juntos III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "178. Sin Prisa",
     "grid": [
       "################################",
       "#..............................#",
@@ -1584,7 +1986,7 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.........^^......^^........G..#",
+      "#........^^......^^....^^...G..#",
       "################################",
       "################################",
       "################################"
@@ -1602,25 +2004,36 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "inf_saw",
+        "id": "is_a",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 13,
         "fromRow": 10,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 116
+        "periodTicks": 96
+      },
+      {
+        "id": "is_b",
+        "kind": "saw",
+        "fromCol": 20,
+        "fromRow": 14,
+        "toCol": 20,
+        "toRow": 10,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 96
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "sep_invert",
+        "id": "tight_rope",
         "once": false,
         "condition": {
           "type": "onPlayerSeparated",
-          "maxDistTiles": 7
+          "maxDistTiles": 5.6000000000000005
         },
         "action": {
           "type": "invertControls",
@@ -1632,8 +2045,7 @@
   {
     "id": 179,
     "themeId": "inferno",
-    "name": "179. Hielo en Llamas III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "179. Calma",
     "grid": [
       "################################",
       "#..............................#",
@@ -1650,7 +2062,7 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "######IIIIIIIIIIIIIIIIIII#######",
+      "######IIIIIIIIIIIIIIIIIIII######",
       "################################",
       "################################"
     ],
@@ -1666,10 +2078,20 @@
     },
     "buttons": [],
     "movingEntities": [],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ih_l",
+        "orientation": "v",
+        "col": 18,
+        "row": 1,
+        "length": 14,
+        "onTicks": 36,
+        "offTicks": 56
+      }
+    ],
     "triggers": [
       {
-        "id": "ice_inv",
+        "id": "ih_i",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1687,12 +2109,12 @@
         }
       },
       {
-        "id": "ice_w",
+        "id": "ih_w",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 14,
+            "col": 12,
             "row": 11,
             "w": 3,
             "h": 4
@@ -1701,7 +2123,22 @@
         },
         "action": {
           "type": "setWind",
-          "vx": 61
+          "vx": 72
+        }
+      },
+      {
+        "id": "ih_r",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -1709,8 +2146,7 @@
   {
     "id": 180,
     "themeId": "inferno",
-    "name": "180. Sierras del Revés III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "180. Solo un Salto",
     "grid": [
       "################################",
       "#..............................#",
@@ -1744,37 +2180,48 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "si_1",
+        "id": "ms1",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 106
+        "periodTicks": 96
       },
       {
-        "id": "si_2",
+        "id": "ms2",
         "kind": "saw",
-        "fromCol": 17,
+        "fromCol": 15,
+        "fromRow": 10.5,
+        "toCol": 20,
+        "toRow": 10.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 96
+      },
+      {
+        "id": "ms3",
+        "kind": "saw",
+        "fromCol": 18,
         "fromRow": 14,
-        "toCol": 23,
+        "toCol": 24,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 100
+        "periodTicks": 96
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "si_inv",
+        "id": "ms_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 12,
             "row": 10,
             "w": 2,
             "h": 5
@@ -1785,14 +2232,31 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "ms_un",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 24,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
       }
     ]
   },
   {
     "id": 181,
     "themeId": "inferno",
-    "name": "181. Puerta Rebelde III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "181. Pista Segura",
     "grid": [
       "################################",
       "#..............................#",
@@ -1807,8 +2271,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..................#############",
-      "#.............G....###^^########",
+      "#.................##############",
+      "#...........G.....###^^#########",
       "################################",
       "################################",
       "################################"
@@ -1828,12 +2292,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "reb_1",
+        "id": "tr_g1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 12,
+            "col": 10,
             "row": 11,
             "w": 3,
             "h": 4
@@ -1843,18 +2307,18 @@
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 21,
+            "col": 20,
             "row": 12
           }
         }
       },
       {
-        "id": "reb_fake",
+        "id": "tr_ff",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 19,
+            "col": 18,
             "row": 10,
             "w": 2,
             "h": 3
@@ -1865,14 +2329,14 @@
           "type": "fakeFloor",
           "tiles": [
             {
-              "col": 22,
+              "col": 21,
               "row": 13
             }
           ]
         }
       },
       {
-        "id": "reb_2",
+        "id": "tr_g2",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -1885,14 +2349,30 @@
             "row": 12
           }
         }
+      },
+      {
+        "id": "tr_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
       }
     ]
   },
   {
     "id": 182,
     "themeId": "inferno",
-    "name": "182. Salto Invertido III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "182. Último Paso",
     "grid": [
       "################################",
       "#..............................#",
@@ -1927,18 +2407,27 @@
     "movingEntities": [],
     "lasers": [
       {
-        "id": "il1",
+        "id": "il_1",
         "orientation": "v",
         "col": 21,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 70
+        "onTicks": 38,
+        "offTicks": 56
+      },
+      {
+        "id": "il_2",
+        "orientation": "h",
+        "col": 10,
+        "row": 7,
+        "length": 14,
+        "onTicks": 34,
+        "offTicks": 66
       }
     ],
     "triggers": [
       {
-        "id": "ij_inv",
+        "id": "il_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1954,14 +2443,49 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "il_grav",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": true
+        }
+      },
+      {
+        "id": "il_ug",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 1,
+            "w": 4,
+            "h": 6
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": false
+        }
       }
     ]
   },
   {
     "id": 183,
     "themeId": "inferno",
-    "name": "183. Prueba de Fe III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "183. Tranquilidad",
     "grid": [
       "################################",
       "#..............................#",
@@ -1977,10 +2501,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B................B..G..#",
-      "##########...........###########",
-      "##########...........###########",
-      "##########...........###########"
+      "#......B.................B..G..#",
+      "#########............###########",
+      "#########............###########",
+      "#########............###########"
     ],
     "spawns": {
       "p1": {
@@ -1995,7 +2519,7 @@
     "buttons": [
       {
         "id": "b1",
-        "col": 8,
+        "col": 7,
         "row": 14
       },
       {
@@ -2004,11 +2528,23 @@
         "row": 14
       }
     ],
-    "movingEntities": [],
+    "movingEntities": [
+      {
+        "id": "ib_s",
+        "kind": "saw",
+        "fromCol": 14,
+        "fromRow": 9,
+        "toCol": 14,
+        "toRow": 13.5,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 96
+      }
+    ],
     "lasers": [],
     "triggers": [
       {
-        "id": "f_br",
+        "id": "ib_on",
         "once": false,
         "condition": {
           "type": "onButtonPress",
@@ -2018,16 +2554,16 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_sp",
+        "id": "ib_off",
         "once": false,
         "condition": {
           "type": "onButtonRelease",
@@ -2038,16 +2574,16 @@
           "dir": "up",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_rescue",
+        "id": "ib_res",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2057,20 +2593,20 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 12,
+              "col": 11,
               "row": 13,
-              "w": 7,
+              "w": 8,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_swap",
+        "id": "ib_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.5
+          "radiusTiles": 2.3
         },
         "action": {
           "type": "swapPlayers"
@@ -2081,8 +2617,7 @@
   {
     "id": 184,
     "themeId": "inferno",
-    "name": "184. Corona del Diablo III",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "184. Nivel Amable",
     "grid": [
       "################################",
       "#..............................#",
@@ -2124,7 +2659,7 @@
         "toRow": 8,
         "w": 1.1,
         "h": 1.1,
-        "periodTicks": 105
+        "periodTicks": 96
       }
     ],
     "lasers": [
@@ -2135,10 +2670,37 @@
         "row": 1,
         "length": 14,
         "onTicks": 38,
-        "offTicks": 68
+        "offTicks": 56
+      },
+      {
+        "id": "cl2",
+        "orientation": "h",
+        "col": 14,
+        "row": 6,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 66
       }
     ],
     "triggers": [
+      {
+        "id": "c_w",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 6,
+            "row": 11,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "setWind",
+          "vx": 58
+        }
+      },
       {
         "id": "c_inv",
         "once": true,
@@ -2155,6 +2717,23 @@
         "action": {
           "type": "invertControls",
           "active": true
+        }
+      },
+      {
+        "id": "c_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 20,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
         }
       },
       {
@@ -2195,8 +2774,7 @@
   {
     "id": 185,
     "themeId": "inferno",
-    "name": "185. Espejo Infernal IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "185. Camino Recto",
     "grid": [
       "################################",
       "#..............................#",
@@ -2212,7 +2790,7 @@
       "#..............B..B.........G..#",
       "#............#######....########",
       "#............#######....########",
-      "#.........^..#######....########",
+      "#........^^..#######....########",
       "################################",
       "################################",
       "################################"
@@ -2243,15 +2821,15 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "inv_on",
+        "id": "ii1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
             "col": 6,
-            "row": 11,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
@@ -2261,7 +2839,7 @@
         }
       },
       {
-        "id": "st_inf",
+        "id": "ii_st",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2282,7 +2860,7 @@
         }
       },
       {
-        "id": "inv_off",
+        "id": "ii_off",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2292,14 +2870,31 @@
           "type": "invertControls",
           "active": false
         }
+      },
+      {
+        "id": "ii_end",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
       }
     ]
   },
   {
     "id": 186,
     "themeId": "inferno",
-    "name": "186. Atados Juntos IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "186. Sin Trucos",
     "grid": [
       "################################",
       "#..............................#",
@@ -2315,7 +2910,7 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.........^^......^^........G..#",
+      "#........^^......^^....^^...G..#",
       "################################",
       "################################",
       "################################"
@@ -2333,25 +2928,36 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "inf_saw",
+        "id": "is_a",
         "kind": "saw",
-        "fromCol": 14,
+        "fromCol": 13,
         "fromRow": 10,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 104
+        "periodTicks": 85
+      },
+      {
+        "id": "is_b",
+        "kind": "saw",
+        "fromCol": 20,
+        "fromRow": 14,
+        "toCol": 20,
+        "toRow": 10,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 85
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "sep_invert",
+        "id": "tight_rope",
         "once": false,
         "condition": {
           "type": "onPlayerSeparated",
-          "maxDistTiles": 7
+          "maxDistTiles": 5.2
         },
         "action": {
           "type": "invertControls",
@@ -2363,8 +2969,7 @@
   {
     "id": 187,
     "themeId": "inferno",
-    "name": "187. Hielo en Llamas IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "187. Directo a Meta",
     "grid": [
       "################################",
       "#..............................#",
@@ -2381,7 +2986,7 @@
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "######IIIIIIIIIIIIIIIIIII#######",
+      "######IIIIIIIIIIIIIIIIIIII######",
       "################################",
       "################################"
     ],
@@ -2397,10 +3002,20 @@
     },
     "buttons": [],
     "movingEntities": [],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ih_l",
+        "orientation": "v",
+        "col": 18,
+        "row": 1,
+        "length": 14,
+        "onTicks": 36,
+        "offTicks": 50
+      }
+    ],
     "triggers": [
       {
-        "id": "ice_inv",
+        "id": "ih_i",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -2418,12 +3033,12 @@
         }
       },
       {
-        "id": "ice_w",
+        "id": "ih_w",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 14,
+            "col": 12,
             "row": 11,
             "w": 3,
             "h": 4
@@ -2432,7 +3047,22 @@
         },
         "action": {
           "type": "setWind",
-          "vx": 69
+          "vx": 78
+        }
+      },
+      {
+        "id": "ih_r",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -2440,8 +3070,7 @@
   {
     "id": 188,
     "themeId": "inferno",
-    "name": "188. Sierras del Revés IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "188. Otro Intento",
     "grid": [
       "################################",
       "#..............................#",
@@ -2475,37 +3104,48 @@
     "buttons": [],
     "movingEntities": [
       {
-        "id": "si_1",
+        "id": "ms1",
         "kind": "saw",
-        "fromCol": 9,
+        "fromCol": 8,
         "fromRow": 14,
-        "toCol": 14,
+        "toCol": 13,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 94
+        "periodTicks": 85
       },
       {
-        "id": "si_2",
+        "id": "ms2",
         "kind": "saw",
-        "fromCol": 17,
+        "fromCol": 15,
+        "fromRow": 10.5,
+        "toCol": 20,
+        "toRow": 10.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 85
+      },
+      {
+        "id": "ms3",
+        "kind": "saw",
+        "fromCol": 18,
         "fromRow": 14,
-        "toCol": 23,
+        "toCol": 24,
         "toRow": 14,
         "w": 1.2,
         "h": 1.2,
-        "periodTicks": 90
+        "periodTicks": 85
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "si_inv",
+        "id": "ms_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 12,
             "row": 10,
             "w": 2,
             "h": 5
@@ -2516,14 +3156,31 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "ms_un",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 24,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
       }
     ]
   },
   {
     "id": 189,
     "themeId": "inferno",
-    "name": "189. Puerta Rebelde IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "189. Pan Comido",
     "grid": [
       "################################",
       "#..............................#",
@@ -2538,8 +3195,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..................#############",
-      "#.............G....###^^########",
+      "#.................##############",
+      "#...........G.....###^^#########",
       "################################",
       "################################",
       "################################"
@@ -2559,12 +3216,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "reb_1",
+        "id": "tr_g1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 12,
+            "col": 10,
             "row": 11,
             "w": 3,
             "h": 4
@@ -2574,18 +3231,18 @@
         "action": {
           "type": "moveGoal",
           "to": {
-            "col": 21,
+            "col": 20,
             "row": 12
           }
         }
       },
       {
-        "id": "reb_fake",
+        "id": "tr_ff",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 19,
+            "col": 18,
             "row": 10,
             "w": 2,
             "h": 3
@@ -2596,14 +3253,14 @@
           "type": "fakeFloor",
           "tiles": [
             {
-              "col": 22,
+              "col": 21,
               "row": 13
             }
           ]
         }
       },
       {
-        "id": "reb_2",
+        "id": "tr_g2",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -2616,14 +3273,30 @@
             "row": 12
           }
         }
+      },
+      {
+        "id": "tr_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
       }
     ]
   },
   {
     "id": 190,
     "themeId": "inferno",
-    "name": "190. Salto Invertido IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "190. Bienvenidos",
     "grid": [
       "################################",
       "#..............................#",
@@ -2658,18 +3331,27 @@
     "movingEntities": [],
     "lasers": [
       {
-        "id": "il1",
+        "id": "il_1",
         "orientation": "v",
         "col": 21,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 62
+        "onTicks": 38,
+        "offTicks": 50
+      },
+      {
+        "id": "il_2",
+        "orientation": "h",
+        "col": 10,
+        "row": 7,
+        "length": 14,
+        "onTicks": 34,
+        "offTicks": 60
       }
     ],
     "triggers": [
       {
-        "id": "ij_inv",
+        "id": "il_inv",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -2685,14 +3367,49 @@
           "type": "invertControls",
           "active": true
         }
+      },
+      {
+        "id": "il_grav",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": true
+        }
+      },
+      {
+        "id": "il_ug",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 1,
+            "w": 4,
+            "h": 6
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": false
+        }
       }
     ]
   },
   {
     "id": 191,
     "themeId": "inferno",
-    "name": "191. Prueba de Fe IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "191. Qué Suerte",
     "grid": [
       "################################",
       "#..............................#",
@@ -2708,10 +3425,10 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B................B..G..#",
-      "##########...........###########",
-      "##########...........###########",
-      "##########...........###########"
+      "#......B.................B..G..#",
+      "#########............###########",
+      "#########............###########",
+      "#########............###########"
     ],
     "spawns": {
       "p1": {
@@ -2726,7 +3443,7 @@
     "buttons": [
       {
         "id": "b1",
-        "col": 8,
+        "col": 7,
         "row": 14
       },
       {
@@ -2735,11 +3452,23 @@
         "row": 14
       }
     ],
-    "movingEntities": [],
+    "movingEntities": [
+      {
+        "id": "ib_s",
+        "kind": "saw",
+        "fromCol": 14,
+        "fromRow": 9,
+        "toCol": 14,
+        "toRow": 13.5,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 85
+      }
+    ],
     "lasers": [],
     "triggers": [
       {
-        "id": "f_br",
+        "id": "ib_on",
         "once": false,
         "condition": {
           "type": "onButtonPress",
@@ -2749,16 +3478,16 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_sp",
+        "id": "ib_off",
         "once": false,
         "condition": {
           "type": "onButtonRelease",
@@ -2769,16 +3498,16 @@
           "dir": "up",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 15,
-              "w": 11,
+              "w": 12,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_rescue",
+        "id": "ib_res",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2788,20 +3517,20 @@
           "type": "spawnTiles",
           "tiles": [
             {
-              "col": 12,
+              "col": 11,
               "row": 13,
-              "w": 7,
+              "w": 8,
               "h": 1
             }
           ]
         }
       },
       {
-        "id": "f_swap",
+        "id": "ib_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
-          "radiusTiles": 2.5
+          "radiusTiles": 2.3
         },
         "action": {
           "type": "swapPlayers"
@@ -2812,739 +3541,7 @@
   {
     "id": 192,
     "themeId": "inferno",
-    "name": "192. Corona del Diablo IIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#...............#######........#",
-      "#..............................#",
-      "#..............................#",
-      "#...........................G..#",
-      "######IIIIIIJ###################",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [],
-    "movingEntities": [
-      {
-        "id": "cs1",
-        "kind": "saw",
-        "fromCol": 17,
-        "fromRow": 8,
-        "toCol": 22,
-        "toRow": 8,
-        "w": 1.1,
-        "h": 1.1,
-        "periodTicks": 95
-      }
-    ],
-    "lasers": [
-      {
-        "id": "cl1",
-        "orientation": "v",
-        "col": 24,
-        "row": 1,
-        "length": 14,
-        "onTicks": 38,
-        "offTicks": 60
-      }
-    ],
-    "triggers": [
-      {
-        "id": "c_inv",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 16,
-            "row": 8,
-            "w": 2,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": true
-        }
-      },
-      {
-        "id": "c_uninv",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 25,
-            "row": 11,
-            "w": 2,
-            "h": 4
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": false
-        }
-      },
-      {
-        "id": "c_goal",
-        "once": true,
-        "condition": {
-          "type": "onBothNearGoal",
-          "radiusTiles": 2
-        },
-        "action": {
-          "type": "moveGoal",
-          "to": {
-            "col": 29,
-            "row": 14
-          }
-        }
-      }
-    ]
-  },
-  {
-    "id": 193,
-    "themeId": "inferno",
-    "name": "193. Espejo Infernal IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............B..B.........G..#",
-      "#............#######....########",
-      "#............#######....########",
-      "#.........^..#######....########",
-      "################################",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [
-      {
-        "id": "b1",
-        "col": 15,
-        "row": 11
-      },
-      {
-        "id": "b2",
-        "col": 18,
-        "row": 11
-      }
-    ],
-    "movingEntities": [],
-    "lasers": [],
-    "triggers": [
-      {
-        "id": "inv_on",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 6,
-            "row": 11,
-            "w": 2,
-            "h": 4
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": true
-        }
-      },
-      {
-        "id": "st_inf",
-        "once": true,
-        "condition": {
-          "type": "onButtonPress",
-          "buttonId": "b1"
-        },
-        "action": {
-          "type": "spawnTiles",
-          "tiles": [
-            {
-              "col": 11,
-              "row": 14
-            },
-            {
-              "col": 12,
-              "row": 13
-            }
-          ]
-        }
-      },
-      {
-        "id": "inv_off",
-        "once": true,
-        "condition": {
-          "type": "onButtonPress",
-          "buttonId": "b2"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": false
-        }
-      }
-    ]
-  },
-  {
-    "id": 194,
-    "themeId": "inferno",
-    "name": "194. Atados Juntos IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#.........^^......^^........G..#",
-      "################################",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [],
-    "movingEntities": [
-      {
-        "id": "inf_saw",
-        "kind": "saw",
-        "fromCol": 14,
-        "fromRow": 10,
-        "toCol": 14,
-        "toRow": 14,
-        "w": 1.2,
-        "h": 1.2,
-        "periodTicks": 92
-      }
-    ],
-    "lasers": [],
-    "triggers": [
-      {
-        "id": "sep_invert",
-        "once": false,
-        "condition": {
-          "type": "onPlayerSeparated",
-          "maxDistTiles": 6
-        },
-        "action": {
-          "type": "invertControls",
-          "active": true
-        }
-      }
-    ]
-  },
-  {
-    "id": 195,
-    "themeId": "inferno",
-    "name": "195. Hielo en Llamas IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#...........................G..#",
-      "######IIIIIIIIIIIIIIIIIII#######",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [],
-    "movingEntities": [],
-    "lasers": [],
-    "triggers": [
-      {
-        "id": "ice_inv",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 7,
-            "row": 11,
-            "w": 3,
-            "h": 4
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": true
-        }
-      },
-      {
-        "id": "ice_w",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 14,
-            "row": 11,
-            "w": 3,
-            "h": 4
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "setWind",
-          "vx": 77
-        }
-      }
-    ]
-  },
-  {
-    "id": 196,
-    "themeId": "inferno",
-    "name": "196. Sierras del Revés IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#...........................G..#",
-      "################################",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [],
-    "movingEntities": [
-      {
-        "id": "si_1",
-        "kind": "saw",
-        "fromCol": 9,
-        "fromRow": 14,
-        "toCol": 14,
-        "toRow": 14,
-        "w": 1.2,
-        "h": 1.2,
-        "periodTicks": 82
-      },
-      {
-        "id": "si_2",
-        "kind": "saw",
-        "fromCol": 17,
-        "fromRow": 14,
-        "toCol": 23,
-        "toRow": 14,
-        "w": 1.2,
-        "h": 1.2,
-        "periodTicks": 80
-      }
-    ],
-    "lasers": [],
-    "triggers": [
-      {
-        "id": "si_inv",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 15,
-            "row": 10,
-            "w": 2,
-            "h": 5
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": true
-        }
-      }
-    ]
-  },
-  {
-    "id": 197,
-    "themeId": "inferno",
-    "name": "197. Puerta Rebelde IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..................#############",
-      "#.............G....###^^########",
-      "################################",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [],
-    "movingEntities": [],
-    "lasers": [],
-    "triggers": [
-      {
-        "id": "reb_1",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 12,
-            "row": 11,
-            "w": 3,
-            "h": 4
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "moveGoal",
-          "to": {
-            "col": 21,
-            "row": 12
-          }
-        }
-      },
-      {
-        "id": "reb_fake",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 19,
-            "row": 10,
-            "w": 2,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "fakeFloor",
-          "tiles": [
-            {
-              "col": 22,
-              "row": 13
-            }
-          ]
-        }
-      },
-      {
-        "id": "reb_2",
-        "once": true,
-        "condition": {
-          "type": "onBothNearGoal",
-          "radiusTiles": 2.3
-        },
-        "action": {
-          "type": "moveGoal",
-          "to": {
-            "col": 28,
-            "row": 12
-          }
-        }
-      }
-    ]
-  },
-  {
-    "id": 198,
-    "themeId": "inferno",
-    "name": "198. Salto Invertido IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#...........########...........#",
-      "#..............................#",
-      "#..............................#",
-      "#...........................G..#",
-      "########J#######################",
-      "################################",
-      "################################"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [],
-    "movingEntities": [],
-    "lasers": [
-      {
-        "id": "il1",
-        "orientation": "v",
-        "col": 21,
-        "row": 1,
-        "length": 14,
-        "onTicks": 40,
-        "offTicks": 54
-      }
-    ],
-    "triggers": [
-      {
-        "id": "ij_inv",
-        "once": true,
-        "condition": {
-          "type": "onZoneEnter",
-          "rect": {
-            "col": 12,
-            "row": 8,
-            "w": 3,
-            "h": 3
-          },
-          "who": "any"
-        },
-        "action": {
-          "type": "invertControls",
-          "active": true
-        }
-      }
-    ]
-  },
-  {
-    "id": 199,
-    "themeId": "inferno",
-    "name": "199. Prueba de Fe IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
-    "grid": [
-      "################################",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#..............................#",
-      "#.......B................B..G..#",
-      "##########...........###########",
-      "##########...........###########",
-      "##########...........###########"
-    ],
-    "spawns": {
-      "p1": {
-        "col": 2,
-        "row": 14
-      },
-      "p2": {
-        "col": 4,
-        "row": 14
-      }
-    },
-    "buttons": [
-      {
-        "id": "b1",
-        "col": 8,
-        "row": 14
-      },
-      {
-        "id": "b2",
-        "col": 25,
-        "row": 14
-      }
-    ],
-    "movingEntities": [],
-    "lasers": [],
-    "triggers": [
-      {
-        "id": "f_br",
-        "once": false,
-        "condition": {
-          "type": "onButtonPress",
-          "buttonId": "b1"
-        },
-        "action": {
-          "type": "spawnTiles",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 15,
-              "w": 11,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "f_sp",
-        "once": false,
-        "condition": {
-          "type": "onButtonRelease",
-          "buttonId": "b1"
-        },
-        "action": {
-          "type": "spawnSpikes",
-          "dir": "up",
-          "tiles": [
-            {
-              "col": 10,
-              "row": 15,
-              "w": 11,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "f_rescue",
-        "once": true,
-        "condition": {
-          "type": "onButtonPress",
-          "buttonId": "b2"
-        },
-        "action": {
-          "type": "spawnTiles",
-          "tiles": [
-            {
-              "col": 12,
-              "row": 13,
-              "w": 7,
-              "h": 1
-            }
-          ]
-        }
-      },
-      {
-        "id": "f_swap",
-        "once": true,
-        "condition": {
-          "type": "onBothNearGoal",
-          "radiusTiles": 2.5
-        },
-        "action": {
-          "type": "swapPlayers"
-        }
-      }
-    ]
-  },
-  {
-    "id": 200,
-    "themeId": "inferno",
-    "name": "200. Corona del Diablo IIIII",
-    "subtitle": "Infierno Espejo · Solo para leyendas cooperativas",
+    "name": "192. Poca Cosa",
     "grid": [
       "################################",
       "#..............................#",
@@ -3597,10 +3594,37 @@
         "row": 1,
         "length": 14,
         "onTicks": 38,
-        "offTicks": 52
+        "offTicks": 50
+      },
+      {
+        "id": "cl2",
+        "orientation": "h",
+        "col": 14,
+        "row": 6,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 60
       }
     ],
     "triggers": [
+      {
+        "id": "c_w",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 6,
+            "row": 11,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "setWind",
+          "vx": 58
+        }
+      },
       {
         "id": "c_inv",
         "once": true,
@@ -3617,6 +3641,947 @@
         "action": {
           "type": "invertControls",
           "active": true
+        }
+      },
+      {
+        "id": "c_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 20,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
+      },
+      {
+        "id": "c_uninv",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 11,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
+      },
+      {
+        "id": "c_goal",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 29,
+            "row": 14
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": 193,
+    "themeId": "inferno",
+    "name": "193. Suerte Doble",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............B..B.........G..#",
+      "#............#######....########",
+      "#............#######....########",
+      "#........^^..#######....########",
+      "################################",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [
+      {
+        "id": "b1",
+        "col": 15,
+        "row": 11
+      },
+      {
+        "id": "b2",
+        "col": 18,
+        "row": 11
+      }
+    ],
+    "movingEntities": [],
+    "lasers": [],
+    "triggers": [
+      {
+        "id": "ii1",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 6,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      },
+      {
+        "id": "ii_st",
+        "once": true,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnTiles",
+          "tiles": [
+            {
+              "col": 11,
+              "row": 14
+            },
+            {
+              "col": 12,
+              "row": 13
+            }
+          ]
+        }
+      },
+      {
+        "id": "ii_off",
+        "once": true,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b2"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
+      },
+      {
+        "id": "ii_end",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      }
+    ]
+  },
+  {
+    "id": 194,
+    "themeId": "inferno",
+    "name": "194. Por Aquí",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#........^^......^^....^^...G..#",
+      "################################",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [],
+    "movingEntities": [
+      {
+        "id": "is_a",
+        "kind": "saw",
+        "fromCol": 13,
+        "fromRow": 10,
+        "toCol": 13,
+        "toRow": 14,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 74
+      },
+      {
+        "id": "is_b",
+        "kind": "saw",
+        "fromCol": 20,
+        "fromRow": 14,
+        "toCol": 20,
+        "toRow": 10,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 74
+      }
+    ],
+    "lasers": [],
+    "triggers": [
+      {
+        "id": "tight_rope",
+        "once": false,
+        "condition": {
+          "type": "onPlayerSeparated",
+          "maxDistTiles": 4.800000000000001
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      }
+    ]
+  },
+  {
+    "id": 195,
+    "themeId": "inferno",
+    "name": "195. No Mires",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#...........................G..#",
+      "######IIIIIIIIIIIIIIIIIIII######",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [],
+    "movingEntities": [],
+    "lasers": [
+      {
+        "id": "ih_l",
+        "orientation": "v",
+        "col": 18,
+        "row": 1,
+        "length": 14,
+        "onTicks": 36,
+        "offTicks": 44
+      }
+    ],
+    "triggers": [
+      {
+        "id": "ih_i",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 7,
+            "row": 11,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      },
+      {
+        "id": "ih_w",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 11,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "setWind",
+          "vx": 84
+        }
+      },
+      {
+        "id": "ih_r",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": 196,
+    "themeId": "inferno",
+    "name": "196. Paseo Inocente",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#...........................G..#",
+      "################################",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [],
+    "movingEntities": [
+      {
+        "id": "ms1",
+        "kind": "saw",
+        "fromCol": 8,
+        "fromRow": 14,
+        "toCol": 13,
+        "toRow": 14,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 74
+      },
+      {
+        "id": "ms2",
+        "kind": "saw",
+        "fromCol": 15,
+        "fromRow": 10.5,
+        "toCol": 20,
+        "toRow": 10.5,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 74
+      },
+      {
+        "id": "ms3",
+        "kind": "saw",
+        "fromCol": 18,
+        "fromRow": 14,
+        "toCol": 24,
+        "toRow": 14,
+        "w": 1.2,
+        "h": 1.2,
+        "periodTicks": 74
+      }
+    ],
+    "lasers": [],
+    "triggers": [
+      {
+        "id": "ms_inv",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      },
+      {
+        "id": "ms_un",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 24,
+            "row": 10,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": false
+        }
+      }
+    ]
+  },
+  {
+    "id": 197,
+    "themeId": "inferno",
+    "name": "197. Fácil, ¿No?",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#.................##############",
+      "#...........G.....###^^#########",
+      "################################",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [],
+    "movingEntities": [],
+    "lasers": [],
+    "triggers": [
+      {
+        "id": "tr_g1",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 10,
+            "row": 11,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 20,
+            "row": 12
+          }
+        }
+      },
+      {
+        "id": "tr_ff",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 18,
+            "row": 10,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "fakeFloor",
+          "tiles": [
+            {
+              "col": 21,
+              "row": 13
+            }
+          ]
+        }
+      },
+      {
+        "id": "tr_g2",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 28,
+            "row": 12
+          }
+        }
+      },
+      {
+        "id": "tr_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 25,
+            "row": 9,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
+      }
+    ]
+  },
+  {
+    "id": 198,
+    "themeId": "inferno",
+    "name": "198. Nada Raro",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#...........########...........#",
+      "#..............................#",
+      "#..............................#",
+      "#...........................G..#",
+      "########J#######################",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [],
+    "movingEntities": [],
+    "lasers": [
+      {
+        "id": "il_1",
+        "orientation": "v",
+        "col": 21,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 44
+      },
+      {
+        "id": "il_2",
+        "orientation": "h",
+        "col": 10,
+        "row": 7,
+        "length": 14,
+        "onTicks": 34,
+        "offTicks": 54
+      }
+    ],
+    "triggers": [
+      {
+        "id": "il_inv",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 12,
+            "row": 8,
+            "w": 3,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      },
+      {
+        "id": "il_grav",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": true
+        }
+      },
+      {
+        "id": "il_ug",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 22,
+            "row": 1,
+            "w": 4,
+            "h": 6
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "gravityFlip",
+          "inverted": false
+        }
+      }
+    ]
+  },
+  {
+    "id": 199,
+    "themeId": "inferno",
+    "name": "199. Confía",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#......B.................B..G..#",
+      "#########............###########",
+      "#########............###########",
+      "#########............###########"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [
+      {
+        "id": "b1",
+        "col": 7,
+        "row": 14
+      },
+      {
+        "id": "b2",
+        "col": 25,
+        "row": 14
+      }
+    ],
+    "movingEntities": [
+      {
+        "id": "ib_s",
+        "kind": "saw",
+        "fromCol": 14,
+        "fromRow": 9,
+        "toCol": 14,
+        "toRow": 13.5,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 74
+      }
+    ],
+    "lasers": [],
+    "triggers": [
+      {
+        "id": "ib_on",
+        "once": false,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnTiles",
+          "tiles": [
+            {
+              "col": 9,
+              "row": 15,
+              "w": 12,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "ib_off",
+        "once": false,
+        "condition": {
+          "type": "onButtonRelease",
+          "buttonId": "b1"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "up",
+          "tiles": [
+            {
+              "col": 9,
+              "row": 15,
+              "w": 12,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "ib_res",
+        "once": true,
+        "condition": {
+          "type": "onButtonPress",
+          "buttonId": "b2"
+        },
+        "action": {
+          "type": "spawnTiles",
+          "tiles": [
+            {
+              "col": 11,
+              "row": 13,
+              "w": 8,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "ib_sw",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "swapPlayers"
+        }
+      }
+    ]
+  },
+  {
+    "id": 200,
+    "themeId": "inferno",
+    "name": "200. Corona del Diablo",
+    "grid": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#...............#######........#",
+      "#..............................#",
+      "#..............................#",
+      "#...........................G..#",
+      "######IIIIIIJ###################",
+      "################################",
+      "################################"
+    ],
+    "spawns": {
+      "p1": {
+        "col": 2,
+        "row": 14
+      },
+      "p2": {
+        "col": 4,
+        "row": 14
+      }
+    },
+    "buttons": [],
+    "movingEntities": [
+      {
+        "id": "cs1",
+        "kind": "saw",
+        "fromCol": 17,
+        "fromRow": 8,
+        "toCol": 22,
+        "toRow": 8,
+        "w": 1.1,
+        "h": 1.1,
+        "periodTicks": 74
+      }
+    ],
+    "lasers": [
+      {
+        "id": "cl1",
+        "orientation": "v",
+        "col": 24,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 44
+      },
+      {
+        "id": "cl2",
+        "orientation": "h",
+        "col": 14,
+        "row": 6,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 54
+      }
+    ],
+    "triggers": [
+      {
+        "id": "c_w",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 6,
+            "row": 11,
+            "w": 2,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "setWind",
+          "vx": 58
+        }
+      },
+      {
+        "id": "c_inv",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 16,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "invertControls",
+          "active": true
+        }
+      },
+      {
+        "id": "c_sw",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 20,
+            "row": 8,
+            "w": 2,
+            "h": 3
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "swapPlayers"
         }
       },
       {

@@ -10,8 +10,9 @@ export interface PlayerProfile {
 }
 
 interface StoredProgressData {
-  version: 1;
+  version: 2;
   activeP1Id: string;
+  /** '__same__' significa que en modo Local ambos comparten el perfil principal del dispositivo. */
   activeP2Id: string;
   profiles: PlayerProfile[];
 }
@@ -22,6 +23,7 @@ export interface KeyValueStorage {
 }
 
 const STORAGE_KEY = 'ldcoop_profiles_v1';
+export const SAME_PROFILE_ID = '__same__';
 
 function createMemoryStorage(): KeyValueStorage {
   const map = new Map<string, string>();
@@ -42,12 +44,11 @@ function getDefaultStorage(): KeyValueStorage {
 
 function createDefaultData(): StoredProgressData {
   return {
-    version: 1,
+    version: 2,
     activeP1Id: 'p1',
-    activeP2Id: 'p2',
+    activeP2Id: SAME_PROFILE_ID,
     profiles: [
       { id: 'p1', name: 'Jugador 1', unlockedLevel: 1, completed: {}, bestDeaths: {} },
-      { id: 'p2', name: 'Jugador 2', unlockedLevel: 1, completed: {}, bestDeaths: {} },
     ],
   };
 }
@@ -71,32 +72,55 @@ export class ProgressStore {
     this.data = this.load();
   }
 
+  private normalize(raw: unknown): StoredProgressData | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const parsed = raw as Partial<StoredProgressData>;
+    if (!Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
+      return null;
+    }
+    const profiles: PlayerProfile[] = parsed.profiles.map((p, idx) => {
+      const clean: PlayerProfile = {
+        id: String(p?.id || `p_${idx + 1}`).slice(0, 40),
+        name: String(p?.name || `Jugador ${idx + 1}`).slice(0, 20),
+        unlockedLevel: 1,
+        completed: {},
+        bestDeaths: {},
+      };
+      if (p?.completed && typeof p.completed === 'object') {
+        for (const [k, v] of Object.entries(p.completed)) {
+          const n = Number.parseInt(k, 10);
+          if (v === true && Number.isFinite(n) && n >= 1 && n <= this.totalLevels) {
+            clean.completed[String(n)] = true;
+          }
+        }
+      }
+      if (p?.bestDeaths && typeof p.bestDeaths === 'object') {
+        for (const [k, v] of Object.entries(p.bestDeaths)) {
+          const n = Number.parseInt(k, 10);
+          if (Number.isFinite(n) && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+            clean.bestDeaths[String(n)] = Math.floor(v);
+          }
+        }
+      }
+      clean.unlockedLevel = recomputeUnlocked(clean, this.totalLevels);
+      return clean;
+    });
+    const activeP1Id = profiles.some((p) => p.id === parsed.activeP1Id)
+      ? String(parsed.activeP1Id)
+      : profiles[0].id;
+    const rawP2 = parsed.activeP2Id;
+    const activeP2Id =
+      rawP2 === SAME_PROFILE_ID || (typeof rawP2 === 'string' && profiles.some((p) => p.id === rawP2))
+        ? rawP2
+        : SAME_PROFILE_ID;
+    return { version: 2, activeP1Id, activeP2Id, profiles };
+  }
+
   private load(): StoredProgressData {
     try {
       const raw = this.storage.getItem(STORAGE_KEY);
       if (!raw) return createDefaultData();
-      const parsed = JSON.parse(raw) as Partial<StoredProgressData>;
-      if (!Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
-        return createDefaultData();
-      }
-      const profiles: PlayerProfile[] = parsed.profiles.map((p) => {
-        const clean: PlayerProfile = {
-          id: String(p.id || 'p1'),
-          name: String(p.name || 'Jugador').slice(0, 20),
-          unlockedLevel: 1,
-          completed: p.completed && typeof p.completed === 'object' ? { ...p.completed } : {},
-          bestDeaths: p.bestDeaths && typeof p.bestDeaths === 'object' ? { ...p.bestDeaths } : {},
-        };
-        clean.unlockedLevel = recomputeUnlocked(clean, this.totalLevels);
-        return clean;
-      });
-      const activeP1Id = profiles.some((p) => p.id === parsed.activeP1Id)
-        ? String(parsed.activeP1Id)
-        : profiles[0].id;
-      const activeP2Id = profiles.some((p) => p.id === parsed.activeP2Id)
-        ? String(parsed.activeP2Id)
-        : (profiles[1]?.id ?? profiles[0].id);
-      return { version: 1, activeP1Id, activeP2Id, profiles };
+      return this.normalize(JSON.parse(raw)) ?? createDefaultData();
     } catch {
       return createDefaultData();
     }
@@ -106,7 +130,7 @@ export class ProgressStore {
     try {
       this.storage.setItem(STORAGE_KEY, JSON.stringify(this.data));
     } catch {
-      // Ignorar si el almacenamiento está lleno o restringido
+      // Ignorar si almacenamiento lleno o restringido
     }
   }
 
@@ -118,11 +142,22 @@ export class ProgressStore {
     return this.data.profiles.find((p) => p.id === id) ?? this.data.profiles[0];
   }
 
+  public getActiveProfile(): PlayerProfile {
+    return this.getProfile(this.data.activeP1Id);
+  }
+
   public getActiveP1(): PlayerProfile {
     return this.getProfile(this.data.activeP1Id);
   }
 
+  public getActiveP2Id(): string {
+    return this.data.activeP2Id;
+  }
+
   public getActiveP2(): PlayerProfile {
+    if (this.data.activeP2Id === SAME_PROFILE_ID) {
+      return this.getActiveP1();
+    }
     return this.getProfile(this.data.activeP2Id);
   }
 
@@ -134,7 +169,7 @@ export class ProgressStore {
   }
 
   public setActiveP2(id: string): void {
-    if (this.data.profiles.some((p) => p.id === id)) {
+    if (id === SAME_PROFILE_ID || this.data.profiles.some((p) => p.id === id)) {
       this.data.activeP2Id = id;
       this.save();
     }
@@ -197,5 +232,28 @@ export class ProgressStore {
 
   public getEffectiveUnlocked(otherUnlocked: number): number {
     return Math.max(1, Math.min(this.getActiveP1().unlockedLevel, Math.max(1, otherUnlocked)));
+  }
+
+  public exportBackupJson(): string {
+    return JSON.stringify(this.data, null, 2);
+  }
+
+  public importBackupJson(rawJson: string): { ok: boolean; message: string } {
+    try {
+      const parsed = JSON.parse(rawJson);
+      const normalized = this.normalize(parsed);
+      if (!normalized) {
+        return { ok: false, message: 'JSON inválido: no contiene perfiles de progreso.' };
+      }
+      this.data = normalized;
+      this.save();
+      const active = this.getActiveP1();
+      return {
+        ok: true,
+        message: `Backup restaurado (${normalized.profiles.length} perfiles, activo: ${active.name} Nv. ${active.unlockedLevel}).`,
+      };
+    } catch {
+      return { ok: false, message: 'No se pudo leer el JSON de backup.' };
+    }
   }
 }

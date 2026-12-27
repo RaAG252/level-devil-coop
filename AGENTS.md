@@ -35,8 +35,9 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
   - `triggers`: máximo **30** reglas por nivel (cada regla ocupa 1 bit en `trapBitmask` de 32 bits), con `delayTicks` opcional.
 - **Condiciones soportadas:** `onZoneEnter`, `onButtonPress`, `onButtonRelease`, `onBothNearGoal`, `onJumpCount`, `onPlayersStacked`, `onPlayerSeparated`.
 - **Acciones soportadas:** `removeTiles`, `spawnTiles`, `spawnSpikes`, `moveGoal`, `invertControls`, `fakeFloor`, `gravityFlip`, `swapPlayers`, `setWind`.
-- **Progreso secuencial por jugador (`src/storage/ProgressStore.ts`):** los perfiles se persisten en `localStorage`; ningún nivel `N` es accesible sin haber completado `N - 1`. En cooperativo se respeta la frontera común `Math.min(p1Unlocked, p2Unlocked)`.
-- **Flujo de pantallas obligatorio:** Portada (`Jugar`) → Opciones de juego → Partida con HUD limpio y botón de tres rayas (`☰`, sin selector directo de nivel) → `Niveles` → Temáticas (5) → Cajitas (40 por temática).
+- **Progreso secuencial por jugador (`src/storage/ProgressStore.ts`):** los perfiles se persisten en `localStorage` con backup/restauración JSON; ningún nivel `N` es accesible sin haber completado `N - 1`. Al conectar 2 teléfonos, ambos arrancan en el avance más retrasado `Math.min(hostUnlocked, guestUnlocked)` y ambos guardan localmente cada nivel completado.
+- **Cero spoilers tras el tutorial:** solo los niveles `1–3` tienen `subtitle` breve; del nivel `4` al `200` está **prohibido** poner pistas o carteles de aviso (`CONTROLES INVERTIDOS`, `VIENTO`, `GRAVEDAD`, etc.) en el lienzo.
+- **Flujo de pantallas obligatorio:** Portada (`Jugar`) → Opciones de juego → Partida con HUD limpio (botón `☰`, pings cooperativos `1/2/3`, sin selector directo de nivel) → `Niveles` → Temáticas (5) → Cajitas (40 por temática).
 - **Determinismo compartido:** `deriveLevelState(level, trapBitmask)` debe ser una función pura reutilizada por Host e Invitado para reconstruir exactamente el mismo mapa de bloques, pinchos, `fakeFloor`, posición de puerta e inversión de controles.
 - **Alturas de salto de referencia (al diseñar nuevos niveles):**
   - Jugador `22 × 26` px, `MOVE_SPEED = 195 px/s`, `GRAVITY = 1350 px/s²`, `JUMP_VELOCITY = -470 px/s`.

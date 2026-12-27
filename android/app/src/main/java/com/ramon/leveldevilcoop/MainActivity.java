@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
         // Registro obligatorio de plugins locales antes de super.onCreate
         registerPlugin(CoopNearbyPlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(CoopHapticsPlugin.class);
         super.onCreate(savedInstanceState);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

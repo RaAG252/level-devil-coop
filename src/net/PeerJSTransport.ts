@@ -38,10 +38,10 @@ export class PeerJSTransport implements GameTransport {
     this.stateHandler?.(state, detail);
   }
 
-  public host(attempt = 0): void {
+  public host(attempt = 0, fixedCode?: string): void {
     this.cleanup(false);
     this.destroyed = false;
-    this.roomCode = generateRoomCode();
+    this.roomCode = fixedCode ? fixedCode.trim().toUpperCase().slice(0, 4) : generateRoomCode();
     const peerId = `${APP_CONFIG.peerPrefix}${this.roomCode.toLowerCase()}`;
     this.emitState('hosting', this.roomCode);
 
@@ -68,7 +68,7 @@ export class PeerJSTransport implements GameTransport {
     peer.on('error', (err) => {
       if (this.destroyed) return;
       const errType = (err as { type?: string }).type ?? '';
-      if (errType === 'unavailable-id' && attempt < 5) {
+      if (errType === 'unavailable-id' && attempt < 5 && !fixedCode) {
         this.host(attempt + 1);
         return;
       }

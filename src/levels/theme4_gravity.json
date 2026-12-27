@@ -2,8 +2,7 @@
   {
     "id": 121,
     "themeId": "gravity",
-    "name": "121. Salto Cuántico",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "121. Suerte Doble",
     "grid": [
       "################################",
       "#..............................#",
@@ -15,14 +14,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..........###########.........#",
-      "#..........###########......G..#",
+      "#...........................G..#",
       "#.......................########",
+      "#.................##J...########",
+      "#..........##J..........########",
       "#.......................########",
-      "#.......................########",
-      "########J#######################",
-      "################################",
-      "################################"
+      "######J.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -35,18 +34,36 @@
       }
     },
     "buttons": [],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "gl1",
+        "orientation": "v",
+        "col": 16,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 72
+      },
+      {
+        "id": "gl2",
+        "orientation": "v",
+        "col": 22,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 72,
+        "offsetTicks": 24
+      }
+    ],
     "triggers": []
   },
   {
     "id": 122,
     "themeId": "gravity",
-    "name": "122. Techo es Suelo",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "122. Por Aquí",
     "grid": [
       "################################",
-      "#..........############........#",
-      "#..........########B###........#",
+      "#..........###########.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
@@ -58,7 +75,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B...................G..#",
+      "#..............................#",
+      "#.......B...^^^^^^^^^.......G..#",
       "################################",
       "################################",
       "################################"
@@ -78,17 +96,12 @@
         "id": "b1",
         "col": 8,
         "row": 14
-      },
-      {
-        "id": "b2",
-        "col": 19,
-        "row": 2
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "grav_up",
+        "id": "gv_up",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -100,15 +113,15 @@
         }
       },
       {
-        "id": "grav_down",
+        "id": "gv_dn",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 18,
+            "col": 20,
             "row": 1,
             "w": 3,
-            "h": 4
+            "h": 6
           },
           "who": "any"
         },
@@ -116,14 +129,37 @@
           "type": "gravityFlip",
           "inverted": false
         }
+      },
+      {
+        "id": "gv_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 15,
+            "row": 1,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 17,
+              "row": 2
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 123,
     "themeId": "gravity",
-    "name": "123. Cambio de Cuerpo",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "123. No Mires",
     "grid": [
       "################################",
       "#..............................#",
@@ -138,8 +174,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#...........##.................#",
-      "#...........##......^^......G..#",
+      "#.........##...................#",
+      "#.........##....^^....^^....G..#",
       "################################",
       "################################",
       "################################"
@@ -158,12 +194,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "swap_mid",
+        "id": "sw1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 14,
             "row": 10,
             "w": 2,
             "h": 5
@@ -175,20 +211,35 @@
         }
       },
       {
-        "id": "swap_goal",
+        "id": "sw2",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 23,
-            "row": 11,
+            "col": 20,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
         "action": {
           "type": "swapPlayers"
+        }
+      },
+      {
+        "id": "sw_g",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -196,8 +247,7 @@
   {
     "id": 124,
     "themeId": "gravity",
-    "name": "124. Pasillo Láser",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "124. Paseo Inocente",
     "grid": [
       "################################",
       "#..............................#",
@@ -231,24 +281,53 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "las_0",
+        "id": "lv_0",
         "orientation": "v",
-        "col": 9,
+        "col": 8,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 92,
+        "onTicks": 38,
+        "offTicks": 72,
         "offsetTicks": 0
       },
       {
-        "id": "las_1",
+        "id": "lv_1",
         "orientation": "v",
-        "col": 14,
+        "col": 12.5,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 92,
-        "offsetTicks": 28
+        "onTicks": 38,
+        "offTicks": 72,
+        "offsetTicks": 20
+      },
+      {
+        "id": "lv_2",
+        "orientation": "v",
+        "col": 17,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 72,
+        "offsetTicks": 40
+      },
+      {
+        "id": "lv_3",
+        "orientation": "v",
+        "col": 21.5,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 72,
+        "offsetTicks": 60
+      },
+      {
+        "id": "lh_cross",
+        "orientation": "h",
+        "col": 1,
+        "row": 12,
+        "length": 26,
+        "onTicks": 34,
+        "offTicks": 86
       }
     ],
     "triggers": []
@@ -256,8 +335,7 @@
   {
     "id": 125,
     "themeId": "gravity",
-    "name": "125. Gravedad Doble",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "125. Fácil, ¿No?",
     "grid": [
       "################################",
       "#..............................#",
@@ -271,9 +349,9 @@
       "#..............................#",
       "#...........................G..#",
       "#...................############",
-      "#..........####.....############",
-      "#..........####.....############",
-      "#..........####.....############",
+      "#..........###......############",
+      "#..........###......############",
+      "#..........###......############",
       "#######J########J###############",
       "################################",
       "################################"
@@ -291,13 +369,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lh_1",
+        "id": "lb1",
         "orientation": "h",
         "col": 1,
-        "row": 8,
-        "length": 20,
-        "onTicks": 38,
-        "offTicks": 92
+        "row": 7,
+        "length": 24,
+        "onTicks": 36,
+        "offTicks": 72
+      },
+      {
+        "id": "lb2",
+        "orientation": "v",
+        "col": 24,
+        "row": 1,
+        "length": 10,
+        "onTicks": 36,
+        "offTicks": 72,
+        "offsetTicks": 26
       }
     ],
     "triggers": []
@@ -305,25 +393,24 @@
   {
     "id": 126,
     "themeId": "gravity",
-    "name": "126. Rebote Traidor",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "126. Nada Raro",
     "grid": [
       "################################",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......######.................#",
+      "#......######...######.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "#......................#########",
-      "#......................#########",
-      "#......................#########",
-      "##########J########J############",
+      "#.......................########",
+      "#.......................########",
+      "#.......................########",
+      "#########J########J#############",
       "################################",
       "################################"
     ],
@@ -341,13 +428,14 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "ceil_bounce_trap",
+        "id": "bt1",
         "once": true,
+        "delayTicks": 10,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 10,
-            "row": 7,
+            "col": 8,
+            "row": 8,
             "w": 3,
             "h": 4
           },
@@ -358,9 +446,36 @@
           "dir": "down",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 6,
-              "w": 3,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "bt2",
+        "once": true,
+        "delayTicks": 10,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 18,
+              "row": 6,
+              "w": 2,
               "h": 1
             }
           ]
@@ -371,8 +486,7 @@
   {
     "id": 127,
     "themeId": "gravity",
-    "name": "127. Torre Apilada",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "127. Confía",
     "grid": [
       "################################",
       "#..............................#",
@@ -410,12 +524,22 @@
         "row": 11
       }
     ],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ls_g",
+        "orientation": "v",
+        "col": 23,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 72
+      }
+    ],
     "triggers": [
       {
-        "id": "stack_swap",
+        "id": "st_sw",
         "once": true,
-        "delayTicks": 18,
+        "delayTicks": 16,
         "condition": {
           "type": "onPlayersStacked"
         },
@@ -424,7 +548,7 @@
         }
       },
       {
-        "id": "stairs_g",
+        "id": "st_ok",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -449,8 +573,7 @@
   {
     "id": 128,
     "themeId": "gravity",
-    "name": "128. Paradoja Total",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "128. Todo Bien",
     "grid": [
       "################################",
       "#..............................#",
@@ -484,18 +607,27 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lp1",
+        "id": "px1",
         "orientation": "v",
         "col": 22,
         "row": 1,
         "length": 14,
         "onTicks": 40,
-        "offTicks": 92
+        "offTicks": 72
+      },
+      {
+        "id": "px2",
+        "orientation": "h",
+        "col": 10,
+        "row": 5,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 84
       }
     ],
     "triggers": [
       {
-        "id": "par_grav",
+        "id": "px_g",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -513,7 +645,7 @@
         }
       },
       {
-        "id": "par_ungrav",
+        "id": "px_ug",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -531,7 +663,7 @@
         }
       },
       {
-        "id": "par_swap",
+        "id": "px_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -546,8 +678,7 @@
   {
     "id": 129,
     "themeId": "gravity",
-    "name": "129. Salto Cuántico II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "129. Casi Está",
     "grid": [
       "################################",
       "#..............................#",
@@ -559,14 +690,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..........###########.........#",
-      "#..........###########......G..#",
+      "#...........................G..#",
       "#.......................########",
+      "#.................##J...########",
+      "#..........##J..........########",
       "#.......................########",
-      "#.......................########",
-      "########J#######################",
-      "################################",
-      "################################"
+      "######J.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -581,13 +712,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "l1",
+        "id": "gl1",
         "orientation": "v",
-        "col": 17,
+        "col": 16,
         "row": 1,
-        "length": 9,
-        "onTicks": 42,
-        "offTicks": 82
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 65
+      },
+      {
+        "id": "gl2",
+        "orientation": "v",
+        "col": 22,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 65,
+        "offsetTicks": 24
       }
     ],
     "triggers": []
@@ -595,12 +736,10 @@
   {
     "id": 130,
     "themeId": "gravity",
-    "name": "130. Techo es Suelo II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "130. Sin Prisa",
     "grid": [
       "################################",
-      "#..........############........#",
-      "#..........########B###........#",
+      "#..........###########.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
@@ -612,7 +751,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B...................G..#",
+      "#..............................#",
+      "#.......B...^^^^^^^^^.......G..#",
       "################################",
       "################################",
       "################################"
@@ -632,17 +772,12 @@
         "id": "b1",
         "col": 8,
         "row": 14
-      },
-      {
-        "id": "b2",
-        "col": 19,
-        "row": 2
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "grav_up",
+        "id": "gv_up",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -654,15 +789,15 @@
         }
       },
       {
-        "id": "grav_down",
+        "id": "gv_dn",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 18,
+            "col": 20,
             "row": 1,
             "w": 3,
-            "h": 4
+            "h": 6
           },
           "who": "any"
         },
@@ -670,14 +805,37 @@
           "type": "gravityFlip",
           "inverted": false
         }
+      },
+      {
+        "id": "gv_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 15,
+            "row": 1,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 17,
+              "row": 2
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 131,
     "themeId": "gravity",
-    "name": "131. Cambio de Cuerpo II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "131. Calma",
     "grid": [
       "################################",
       "#..............................#",
@@ -692,8 +850,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#...........##.................#",
-      "#...........##......^^......G..#",
+      "#.........##...................#",
+      "#.........##....^^....^^....G..#",
       "################################",
       "################################",
       "################################"
@@ -712,12 +870,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "swap_mid",
+        "id": "sw1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 14,
             "row": 10,
             "w": 2,
             "h": 5
@@ -729,20 +887,35 @@
         }
       },
       {
-        "id": "swap_goal",
+        "id": "sw2",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 23,
-            "row": 11,
+            "col": 20,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
         "action": {
           "type": "swapPlayers"
+        }
+      },
+      {
+        "id": "sw_g",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -750,8 +923,7 @@
   {
     "id": 132,
     "themeId": "gravity",
-    "name": "132. Pasillo Láser II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "132. Solo un Salto",
     "grid": [
       "################################",
       "#..............................#",
@@ -785,24 +957,53 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "las_0",
+        "id": "lv_0",
         "orientation": "v",
-        "col": 9,
+        "col": 8,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 82,
+        "onTicks": 38,
+        "offTicks": 65,
         "offsetTicks": 0
       },
       {
-        "id": "las_1",
+        "id": "lv_1",
         "orientation": "v",
-        "col": 14,
+        "col": 12.5,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 82,
-        "offsetTicks": 28
+        "onTicks": 38,
+        "offTicks": 65,
+        "offsetTicks": 20
+      },
+      {
+        "id": "lv_2",
+        "orientation": "v",
+        "col": 17,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 65,
+        "offsetTicks": 40
+      },
+      {
+        "id": "lv_3",
+        "orientation": "v",
+        "col": 21.5,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 65,
+        "offsetTicks": 60
+      },
+      {
+        "id": "lh_cross",
+        "orientation": "h",
+        "col": 1,
+        "row": 12,
+        "length": 26,
+        "onTicks": 34,
+        "offTicks": 79
       }
     ],
     "triggers": []
@@ -810,8 +1011,7 @@
   {
     "id": 133,
     "themeId": "gravity",
-    "name": "133. Gravedad Doble II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "133. Pista Segura",
     "grid": [
       "################################",
       "#..............................#",
@@ -825,9 +1025,9 @@
       "#..............................#",
       "#...........................G..#",
       "#...................############",
-      "#..........####.....############",
-      "#..........####.....############",
-      "#..........####.....############",
+      "#..........###......############",
+      "#..........###......############",
+      "#..........###......############",
       "#######J########J###############",
       "################################",
       "################################"
@@ -845,13 +1045,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lh_1",
+        "id": "lb1",
         "orientation": "h",
         "col": 1,
-        "row": 8,
-        "length": 20,
-        "onTicks": 38,
-        "offTicks": 82
+        "row": 7,
+        "length": 24,
+        "onTicks": 36,
+        "offTicks": 65
+      },
+      {
+        "id": "lb2",
+        "orientation": "v",
+        "col": 24,
+        "row": 1,
+        "length": 10,
+        "onTicks": 36,
+        "offTicks": 65,
+        "offsetTicks": 26
       }
     ],
     "triggers": []
@@ -859,25 +1069,24 @@
   {
     "id": 134,
     "themeId": "gravity",
-    "name": "134. Rebote Traidor II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "134. Último Paso",
     "grid": [
       "################################",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......######.................#",
+      "#......######...######.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "#......................#########",
-      "#......................#########",
-      "#......................#########",
-      "##########J########J############",
+      "#.......................########",
+      "#.......................########",
+      "#.......................########",
+      "#########J########J#############",
       "################################",
       "################################"
     ],
@@ -895,13 +1104,14 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "ceil_bounce_trap",
+        "id": "bt1",
         "once": true,
+        "delayTicks": 9,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 10,
-            "row": 7,
+            "col": 8,
+            "row": 8,
             "w": 3,
             "h": 4
           },
@@ -912,9 +1122,36 @@
           "dir": "down",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 6,
-              "w": 3,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "bt2",
+        "once": true,
+        "delayTicks": 9,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 18,
+              "row": 6,
+              "w": 2,
               "h": 1
             }
           ]
@@ -925,8 +1162,7 @@
   {
     "id": 135,
     "themeId": "gravity",
-    "name": "135. Torre Apilada II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "135. Tranquilidad",
     "grid": [
       "################################",
       "#..............................#",
@@ -964,12 +1200,22 @@
         "row": 11
       }
     ],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ls_g",
+        "orientation": "v",
+        "col": 23,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 65
+      }
+    ],
     "triggers": [
       {
-        "id": "stack_swap",
+        "id": "st_sw",
         "once": true,
-        "delayTicks": 18,
+        "delayTicks": 14,
         "condition": {
           "type": "onPlayersStacked"
         },
@@ -978,7 +1224,7 @@
         }
       },
       {
-        "id": "stairs_g",
+        "id": "st_ok",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1003,8 +1249,7 @@
   {
     "id": 136,
     "themeId": "gravity",
-    "name": "136. Paradoja Total II",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "136. Nivel Amable",
     "grid": [
       "################################",
       "#..............................#",
@@ -1038,18 +1283,27 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lp1",
+        "id": "px1",
         "orientation": "v",
         "col": 22,
         "row": 1,
         "length": 14,
         "onTicks": 40,
-        "offTicks": 82
+        "offTicks": 65
+      },
+      {
+        "id": "px2",
+        "orientation": "h",
+        "col": 10,
+        "row": 5,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 77
       }
     ],
     "triggers": [
       {
-        "id": "par_grav",
+        "id": "px_g",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1067,7 +1321,7 @@
         }
       },
       {
-        "id": "par_ungrav",
+        "id": "px_ug",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1085,7 +1339,7 @@
         }
       },
       {
-        "id": "par_swap",
+        "id": "px_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -1100,8 +1354,7 @@
   {
     "id": 137,
     "themeId": "gravity",
-    "name": "137. Salto Cuántico III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "137. Camino Recto",
     "grid": [
       "################################",
       "#..............................#",
@@ -1113,14 +1366,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..........###########.........#",
-      "#..........###########......G..#",
+      "#...........................G..#",
       "#.......................########",
+      "#.................##J...########",
+      "#..........##J..........########",
       "#.......................########",
-      "#.......................########",
-      "########J#######################",
-      "################################",
-      "################################"
+      "######J.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -1135,13 +1388,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "l1",
+        "id": "gl1",
         "orientation": "v",
-        "col": 17,
+        "col": 16,
         "row": 1,
-        "length": 9,
-        "onTicks": 42,
-        "offTicks": 72
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 58
+      },
+      {
+        "id": "gl2",
+        "orientation": "v",
+        "col": 22,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 58,
+        "offsetTicks": 24
       }
     ],
     "triggers": []
@@ -1149,12 +1412,10 @@
   {
     "id": 138,
     "themeId": "gravity",
-    "name": "138. Techo es Suelo III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "138. Sin Trucos",
     "grid": [
       "################################",
-      "#..........############........#",
-      "#..........########B###........#",
+      "#..........###########.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
@@ -1166,7 +1427,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B...................G..#",
+      "#..............................#",
+      "#.......B...^^^^^^^^^.......G..#",
       "################################",
       "################################",
       "################################"
@@ -1186,17 +1448,12 @@
         "id": "b1",
         "col": 8,
         "row": 14
-      },
-      {
-        "id": "b2",
-        "col": 19,
-        "row": 2
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "grav_up",
+        "id": "gv_up",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1208,15 +1465,15 @@
         }
       },
       {
-        "id": "grav_down",
+        "id": "gv_dn",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 18,
+            "col": 20,
             "row": 1,
             "w": 3,
-            "h": 4
+            "h": 6
           },
           "who": "any"
         },
@@ -1224,14 +1481,37 @@
           "type": "gravityFlip",
           "inverted": false
         }
+      },
+      {
+        "id": "gv_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 15,
+            "row": 1,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 17,
+              "row": 2
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 139,
     "themeId": "gravity",
-    "name": "139. Cambio de Cuerpo III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "139. Directo a Meta",
     "grid": [
       "################################",
       "#..............................#",
@@ -1246,8 +1526,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#...........##.................#",
-      "#...........##......^^......G..#",
+      "#.........##...................#",
+      "#.........##....^^....^^....G..#",
       "################################",
       "################################",
       "################################"
@@ -1266,12 +1546,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "swap_mid",
+        "id": "sw1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 14,
             "row": 10,
             "w": 2,
             "h": 5
@@ -1283,20 +1563,35 @@
         }
       },
       {
-        "id": "swap_goal",
+        "id": "sw2",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 23,
-            "row": 11,
+            "col": 20,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
         "action": {
           "type": "swapPlayers"
+        }
+      },
+      {
+        "id": "sw_g",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -1304,8 +1599,7 @@
   {
     "id": 140,
     "themeId": "gravity",
-    "name": "140. Pasillo Láser III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "140. Otro Intento",
     "grid": [
       "################################",
       "#..............................#",
@@ -1339,34 +1633,53 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "las_0",
+        "id": "lv_0",
         "orientation": "v",
-        "col": 9,
+        "col": 8,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 72,
+        "onTicks": 38,
+        "offTicks": 58,
         "offsetTicks": 0
       },
       {
-        "id": "las_1",
+        "id": "lv_1",
         "orientation": "v",
-        "col": 14,
+        "col": 12.5,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 72,
-        "offsetTicks": 28
+        "onTicks": 38,
+        "offTicks": 58,
+        "offsetTicks": 20
       },
       {
-        "id": "las_2",
+        "id": "lv_2",
         "orientation": "v",
-        "col": 19,
+        "col": 17,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 72,
-        "offsetTicks": 56
+        "onTicks": 38,
+        "offTicks": 58,
+        "offsetTicks": 40
+      },
+      {
+        "id": "lv_3",
+        "orientation": "v",
+        "col": 21.5,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 58,
+        "offsetTicks": 60
+      },
+      {
+        "id": "lh_cross",
+        "orientation": "h",
+        "col": 1,
+        "row": 12,
+        "length": 26,
+        "onTicks": 34,
+        "offTicks": 72
       }
     ],
     "triggers": []
@@ -1374,8 +1687,7 @@
   {
     "id": 141,
     "themeId": "gravity",
-    "name": "141. Gravedad Doble III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "141. Pan Comido",
     "grid": [
       "################################",
       "#..............................#",
@@ -1389,9 +1701,9 @@
       "#..............................#",
       "#...........................G..#",
       "#...................############",
-      "#..........####.....############",
-      "#..........####.....############",
-      "#..........####.....############",
+      "#..........###......############",
+      "#..........###......############",
+      "#..........###......############",
       "#######J########J###############",
       "################################",
       "################################"
@@ -1409,13 +1721,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lh_1",
+        "id": "lb1",
         "orientation": "h",
         "col": 1,
-        "row": 8,
-        "length": 20,
-        "onTicks": 38,
-        "offTicks": 72
+        "row": 7,
+        "length": 24,
+        "onTicks": 36,
+        "offTicks": 58
+      },
+      {
+        "id": "lb2",
+        "orientation": "v",
+        "col": 24,
+        "row": 1,
+        "length": 10,
+        "onTicks": 36,
+        "offTicks": 58,
+        "offsetTicks": 26
       }
     ],
     "triggers": []
@@ -1423,25 +1745,24 @@
   {
     "id": 142,
     "themeId": "gravity",
-    "name": "142. Rebote Traidor III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "142. Bienvenidos",
     "grid": [
       "################################",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......######.................#",
+      "#......######...######.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "#......................#########",
-      "#......................#########",
-      "#......................#########",
-      "##########J########J############",
+      "#.......................########",
+      "#.......................########",
+      "#.......................########",
+      "#########J########J#############",
       "################################",
       "################################"
     ],
@@ -1459,13 +1780,14 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "ceil_bounce_trap",
+        "id": "bt1",
         "once": true,
+        "delayTicks": 8,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 10,
-            "row": 7,
+            "col": 8,
+            "row": 8,
             "w": 3,
             "h": 4
           },
@@ -1476,9 +1798,36 @@
           "dir": "down",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 6,
-              "w": 3,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "bt2",
+        "once": true,
+        "delayTicks": 8,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 18,
+              "row": 6,
+              "w": 2,
               "h": 1
             }
           ]
@@ -1489,8 +1838,7 @@
   {
     "id": 143,
     "themeId": "gravity",
-    "name": "143. Torre Apilada III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "143. Qué Suerte",
     "grid": [
       "################################",
       "#..............................#",
@@ -1528,12 +1876,22 @@
         "row": 11
       }
     ],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ls_g",
+        "orientation": "v",
+        "col": 23,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 58
+      }
+    ],
     "triggers": [
       {
-        "id": "stack_swap",
+        "id": "st_sw",
         "once": true,
-        "delayTicks": 18,
+        "delayTicks": 12,
         "condition": {
           "type": "onPlayersStacked"
         },
@@ -1542,7 +1900,7 @@
         }
       },
       {
-        "id": "stairs_g",
+        "id": "st_ok",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1567,8 +1925,7 @@
   {
     "id": 144,
     "themeId": "gravity",
-    "name": "144. Paradoja Total III",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "144. Poca Cosa",
     "grid": [
       "################################",
       "#..............................#",
@@ -1602,18 +1959,27 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lp1",
+        "id": "px1",
         "orientation": "v",
         "col": 22,
         "row": 1,
         "length": 14,
         "onTicks": 40,
-        "offTicks": 72
+        "offTicks": 58
+      },
+      {
+        "id": "px2",
+        "orientation": "h",
+        "col": 10,
+        "row": 5,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 70
       }
     ],
     "triggers": [
       {
-        "id": "par_grav",
+        "id": "px_g",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1631,7 +1997,7 @@
         }
       },
       {
-        "id": "par_ungrav",
+        "id": "px_ug",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -1649,7 +2015,7 @@
         }
       },
       {
-        "id": "par_swap",
+        "id": "px_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -1664,8 +2030,7 @@
   {
     "id": 145,
     "themeId": "gravity",
-    "name": "145. Salto Cuántico IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "145. Suerte Doble",
     "grid": [
       "################################",
       "#..............................#",
@@ -1677,14 +2042,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..........###########.........#",
-      "#..........###########......G..#",
+      "#...........................G..#",
       "#.......................########",
+      "#.................##J...########",
+      "#..........##J..........########",
       "#.......................########",
-      "#.......................########",
-      "########J#######################",
-      "################################",
-      "################################"
+      "######J.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -1699,13 +2064,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "l1",
+        "id": "gl1",
         "orientation": "v",
-        "col": 17,
+        "col": 16,
         "row": 1,
-        "length": 9,
-        "onTicks": 42,
-        "offTicks": 62
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 51
+      },
+      {
+        "id": "gl2",
+        "orientation": "v",
+        "col": 22,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 51,
+        "offsetTicks": 24
       }
     ],
     "triggers": []
@@ -1713,12 +2088,10 @@
   {
     "id": 146,
     "themeId": "gravity",
-    "name": "146. Techo es Suelo IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "146. Por Aquí",
     "grid": [
       "################################",
-      "#..........############........#",
-      "#..........########B###........#",
+      "#..........###########.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
@@ -1730,7 +2103,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B...................G..#",
+      "#..............................#",
+      "#.......B...^^^^^^^^^.......G..#",
       "################################",
       "################################",
       "################################"
@@ -1750,17 +2124,12 @@
         "id": "b1",
         "col": 8,
         "row": 14
-      },
-      {
-        "id": "b2",
-        "col": 19,
-        "row": 2
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "grav_up",
+        "id": "gv_up",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -1772,15 +2141,15 @@
         }
       },
       {
-        "id": "grav_down",
+        "id": "gv_dn",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 18,
+            "col": 20,
             "row": 1,
             "w": 3,
-            "h": 4
+            "h": 6
           },
           "who": "any"
         },
@@ -1788,14 +2157,37 @@
           "type": "gravityFlip",
           "inverted": false
         }
+      },
+      {
+        "id": "gv_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 15,
+            "row": 1,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 17,
+              "row": 2
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 147,
     "themeId": "gravity",
-    "name": "147. Cambio de Cuerpo IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "147. No Mires",
     "grid": [
       "################################",
       "#..............................#",
@@ -1810,8 +2202,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#...........##.................#",
-      "#...........##......^^......G..#",
+      "#.........##...................#",
+      "#.........##....^^....^^....G..#",
       "################################",
       "################################",
       "################################"
@@ -1830,12 +2222,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "swap_mid",
+        "id": "sw1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 14,
             "row": 10,
             "w": 2,
             "h": 5
@@ -1847,20 +2239,35 @@
         }
       },
       {
-        "id": "swap_goal",
+        "id": "sw2",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 23,
-            "row": 11,
+            "col": 20,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
         "action": {
           "type": "swapPlayers"
+        }
+      },
+      {
+        "id": "sw_g",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -1868,8 +2275,7 @@
   {
     "id": 148,
     "themeId": "gravity",
-    "name": "148. Pasillo Láser IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "148. Paseo Inocente",
     "grid": [
       "################################",
       "#..............................#",
@@ -1903,34 +2309,53 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "las_0",
+        "id": "lv_0",
         "orientation": "v",
-        "col": 9,
+        "col": 8,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 62,
+        "onTicks": 38,
+        "offTicks": 51,
         "offsetTicks": 0
       },
       {
-        "id": "las_1",
+        "id": "lv_1",
         "orientation": "v",
-        "col": 14,
+        "col": 12.5,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 62,
-        "offsetTicks": 28
+        "onTicks": 38,
+        "offTicks": 51,
+        "offsetTicks": 20
       },
       {
-        "id": "las_2",
+        "id": "lv_2",
         "orientation": "v",
-        "col": 19,
+        "col": 17,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 62,
-        "offsetTicks": 56
+        "onTicks": 38,
+        "offTicks": 51,
+        "offsetTicks": 40
+      },
+      {
+        "id": "lv_3",
+        "orientation": "v",
+        "col": 21.5,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 51,
+        "offsetTicks": 60
+      },
+      {
+        "id": "lh_cross",
+        "orientation": "h",
+        "col": 1,
+        "row": 12,
+        "length": 26,
+        "onTicks": 34,
+        "offTicks": 65
       }
     ],
     "triggers": []
@@ -1938,8 +2363,7 @@
   {
     "id": 149,
     "themeId": "gravity",
-    "name": "149. Gravedad Doble IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "149. Fácil, ¿No?",
     "grid": [
       "################################",
       "#..............................#",
@@ -1953,9 +2377,9 @@
       "#..............................#",
       "#...........................G..#",
       "#...................############",
-      "#..........####.....############",
-      "#..........####.....############",
-      "#..........####.....############",
+      "#..........###......############",
+      "#..........###......############",
+      "#..........###......############",
       "#######J########J###############",
       "################################",
       "################################"
@@ -1973,13 +2397,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lh_1",
+        "id": "lb1",
         "orientation": "h",
         "col": 1,
-        "row": 8,
-        "length": 20,
-        "onTicks": 38,
-        "offTicks": 62
+        "row": 7,
+        "length": 24,
+        "onTicks": 36,
+        "offTicks": 51
+      },
+      {
+        "id": "lb2",
+        "orientation": "v",
+        "col": 24,
+        "row": 1,
+        "length": 10,
+        "onTicks": 36,
+        "offTicks": 51,
+        "offsetTicks": 26
       }
     ],
     "triggers": []
@@ -1987,25 +2421,24 @@
   {
     "id": 150,
     "themeId": "gravity",
-    "name": "150. Rebote Traidor IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "150. Nada Raro",
     "grid": [
       "################################",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......######.................#",
+      "#......######...######.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "#......................#########",
-      "#......................#########",
-      "#......................#########",
-      "##########J########J############",
+      "#.......................########",
+      "#.......................########",
+      "#.......................########",
+      "#########J########J#############",
       "################################",
       "################################"
     ],
@@ -2023,13 +2456,14 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "ceil_bounce_trap",
+        "id": "bt1",
         "once": true,
+        "delayTicks": 7,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 10,
-            "row": 7,
+            "col": 8,
+            "row": 8,
             "w": 3,
             "h": 4
           },
@@ -2040,9 +2474,36 @@
           "dir": "down",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 6,
-              "w": 3,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "bt2",
+        "once": true,
+        "delayTicks": 7,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 18,
+              "row": 6,
+              "w": 2,
               "h": 1
             }
           ]
@@ -2053,8 +2514,7 @@
   {
     "id": 151,
     "themeId": "gravity",
-    "name": "151. Torre Apilada IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "151. Confía",
     "grid": [
       "################################",
       "#..............................#",
@@ -2092,12 +2552,22 @@
         "row": 11
       }
     ],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ls_g",
+        "orientation": "v",
+        "col": 23,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 51
+      }
+    ],
     "triggers": [
       {
-        "id": "stack_swap",
+        "id": "st_sw",
         "once": true,
-        "delayTicks": 18,
+        "delayTicks": 10,
         "condition": {
           "type": "onPlayersStacked"
         },
@@ -2106,7 +2576,7 @@
         }
       },
       {
-        "id": "stairs_g",
+        "id": "st_ok",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2131,8 +2601,7 @@
   {
     "id": 152,
     "themeId": "gravity",
-    "name": "152. Paradoja Total IIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "152. Todo Bien",
     "grid": [
       "################################",
       "#..............................#",
@@ -2166,18 +2635,27 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lp1",
+        "id": "px1",
         "orientation": "v",
         "col": 22,
         "row": 1,
         "length": 14,
         "onTicks": 40,
-        "offTicks": 62
+        "offTicks": 51
+      },
+      {
+        "id": "px2",
+        "orientation": "h",
+        "col": 10,
+        "row": 5,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 63
       }
     ],
     "triggers": [
       {
-        "id": "par_grav",
+        "id": "px_g",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -2195,7 +2673,7 @@
         }
       },
       {
-        "id": "par_ungrav",
+        "id": "px_ug",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -2213,7 +2691,7 @@
         }
       },
       {
-        "id": "par_swap",
+        "id": "px_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",
@@ -2228,8 +2706,7 @@
   {
     "id": 153,
     "themeId": "gravity",
-    "name": "153. Salto Cuántico IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "153. Casi Está",
     "grid": [
       "################################",
       "#..............................#",
@@ -2241,14 +2718,14 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#..........###########.........#",
-      "#..........###########......G..#",
+      "#...........................G..#",
       "#.......................########",
+      "#.................##J...########",
+      "#..........##J..........########",
       "#.......................########",
-      "#.......................########",
-      "########J#######################",
-      "################################",
-      "################################"
+      "######J.................########",
+      "#######.................########",
+      "#######.................########"
     ],
     "spawns": {
       "p1": {
@@ -2263,13 +2740,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "l1",
+        "id": "gl1",
         "orientation": "v",
-        "col": 17,
+        "col": 16,
         "row": 1,
-        "length": 9,
-        "onTicks": 42,
-        "offTicks": 52
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 44
+      },
+      {
+        "id": "gl2",
+        "orientation": "v",
+        "col": 22,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 44,
+        "offsetTicks": 24
       }
     ],
     "triggers": []
@@ -2277,12 +2764,10 @@
   {
     "id": 154,
     "themeId": "gravity",
-    "name": "154. Techo es Suelo IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "154. Sin Prisa",
     "grid": [
       "################################",
-      "#..........############........#",
-      "#..........########B###........#",
+      "#..........###########.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
@@ -2294,7 +2779,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......B...................G..#",
+      "#..............................#",
+      "#.......B...^^^^^^^^^.......G..#",
       "################################",
       "################################",
       "################################"
@@ -2314,17 +2800,12 @@
         "id": "b1",
         "col": 8,
         "row": 14
-      },
-      {
-        "id": "b2",
-        "col": 19,
-        "row": 2
       }
     ],
     "lasers": [],
     "triggers": [
       {
-        "id": "grav_up",
+        "id": "gv_up",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2336,15 +2817,15 @@
         }
       },
       {
-        "id": "grav_down",
+        "id": "gv_dn",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 18,
+            "col": 20,
             "row": 1,
             "w": 3,
-            "h": 4
+            "h": 6
           },
           "who": "any"
         },
@@ -2352,14 +2833,37 @@
           "type": "gravityFlip",
           "inverted": false
         }
+      },
+      {
+        "id": "gv_sp",
+        "once": true,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 15,
+            "row": 1,
+            "w": 2,
+            "h": 5
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 17,
+              "row": 2
+            }
+          ]
+        }
       }
     ]
   },
   {
     "id": 155,
     "themeId": "gravity",
-    "name": "155. Cambio de Cuerpo IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "155. Calma",
     "grid": [
       "################################",
       "#..............................#",
@@ -2374,8 +2878,8 @@
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#...........##.................#",
-      "#...........##......^^......G..#",
+      "#.........##...................#",
+      "#.........##....^^....^^....G..#",
       "################################",
       "################################",
       "################################"
@@ -2394,12 +2898,12 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "swap_mid",
+        "id": "sw1",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 15,
+            "col": 14,
             "row": 10,
             "w": 2,
             "h": 5
@@ -2411,20 +2915,35 @@
         }
       },
       {
-        "id": "swap_goal",
+        "id": "sw2",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 23,
-            "row": 11,
+            "col": 20,
+            "row": 10,
             "w": 2,
-            "h": 4
+            "h": 5
           },
           "who": "any"
         },
         "action": {
           "type": "swapPlayers"
+        }
+      },
+      {
+        "id": "sw_g",
+        "once": true,
+        "condition": {
+          "type": "onBothNearGoal",
+          "radiusTiles": 2.3
+        },
+        "action": {
+          "type": "moveGoal",
+          "to": {
+            "col": 25,
+            "row": 14
+          }
         }
       }
     ]
@@ -2432,8 +2951,7 @@
   {
     "id": 156,
     "themeId": "gravity",
-    "name": "156. Pasillo Láser IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "156. Solo un Salto",
     "grid": [
       "################################",
       "#..............................#",
@@ -2467,44 +2985,53 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "las_0",
+        "id": "lv_0",
         "orientation": "v",
-        "col": 9,
+        "col": 8,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 52,
+        "onTicks": 38,
+        "offTicks": 44,
         "offsetTicks": 0
       },
       {
-        "id": "las_1",
+        "id": "lv_1",
         "orientation": "v",
-        "col": 14,
+        "col": 12.5,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 52,
-        "offsetTicks": 28
+        "onTicks": 38,
+        "offTicks": 44,
+        "offsetTicks": 20
       },
       {
-        "id": "las_2",
+        "id": "lv_2",
         "orientation": "v",
-        "col": 19,
+        "col": 17,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 52,
-        "offsetTicks": 56
+        "onTicks": 38,
+        "offTicks": 44,
+        "offsetTicks": 40
       },
       {
-        "id": "las_3",
+        "id": "lv_3",
         "orientation": "v",
-        "col": 24,
+        "col": 21.5,
         "row": 1,
         "length": 14,
-        "onTicks": 40,
-        "offTicks": 52,
-        "offsetTicks": 84
+        "onTicks": 38,
+        "offTicks": 44,
+        "offsetTicks": 60
+      },
+      {
+        "id": "lh_cross",
+        "orientation": "h",
+        "col": 1,
+        "row": 12,
+        "length": 26,
+        "onTicks": 34,
+        "offTicks": 58
       }
     ],
     "triggers": []
@@ -2512,8 +3039,7 @@
   {
     "id": 157,
     "themeId": "gravity",
-    "name": "157. Gravedad Doble IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "157. Pista Segura",
     "grid": [
       "################################",
       "#..............................#",
@@ -2527,9 +3053,9 @@
       "#..............................#",
       "#...........................G..#",
       "#...................############",
-      "#..........####.....############",
-      "#..........####.....############",
-      "#..........####.....############",
+      "#..........###......############",
+      "#..........###......############",
+      "#..........###......############",
       "#######J########J###############",
       "################################",
       "################################"
@@ -2547,13 +3073,23 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lh_1",
+        "id": "lb1",
         "orientation": "h",
         "col": 1,
-        "row": 8,
-        "length": 20,
-        "onTicks": 38,
-        "offTicks": 52
+        "row": 7,
+        "length": 24,
+        "onTicks": 36,
+        "offTicks": 44
+      },
+      {
+        "id": "lb2",
+        "orientation": "v",
+        "col": 24,
+        "row": 1,
+        "length": 10,
+        "onTicks": 36,
+        "offTicks": 44,
+        "offsetTicks": 26
       }
     ],
     "triggers": []
@@ -2561,25 +3097,24 @@
   {
     "id": 158,
     "themeId": "gravity",
-    "name": "158. Rebote Traidor IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "158. Último Paso",
     "grid": [
       "################################",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
-      "#.......######.................#",
+      "#......######...######.........#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#..............................#",
       "#...........................G..#",
-      "#......................#########",
-      "#......................#########",
-      "#......................#########",
-      "##########J########J############",
+      "#.......................########",
+      "#.......................########",
+      "#.......................########",
+      "#########J########J#############",
       "################################",
       "################################"
     ],
@@ -2597,13 +3132,14 @@
     "lasers": [],
     "triggers": [
       {
-        "id": "ceil_bounce_trap",
+        "id": "bt1",
         "once": true,
+        "delayTicks": 6,
         "condition": {
           "type": "onZoneEnter",
           "rect": {
-            "col": 10,
-            "row": 7,
+            "col": 8,
+            "row": 8,
             "w": 3,
             "h": 4
           },
@@ -2614,9 +3150,36 @@
           "dir": "down",
           "tiles": [
             {
-              "col": 10,
+              "col": 9,
               "row": 6,
-              "w": 3,
+              "w": 2,
+              "h": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "bt2",
+        "once": true,
+        "delayTicks": 6,
+        "condition": {
+          "type": "onZoneEnter",
+          "rect": {
+            "col": 17,
+            "row": 8,
+            "w": 3,
+            "h": 4
+          },
+          "who": "any"
+        },
+        "action": {
+          "type": "spawnSpikes",
+          "dir": "down",
+          "tiles": [
+            {
+              "col": 18,
+              "row": 6,
+              "w": 2,
               "h": 1
             }
           ]
@@ -2627,8 +3190,7 @@
   {
     "id": 159,
     "themeId": "gravity",
-    "name": "159. Torre Apilada IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "159. Tranquilidad",
     "grid": [
       "################################",
       "#..............................#",
@@ -2666,12 +3228,22 @@
         "row": 11
       }
     ],
-    "lasers": [],
+    "lasers": [
+      {
+        "id": "ls_g",
+        "orientation": "v",
+        "col": 23,
+        "row": 1,
+        "length": 14,
+        "onTicks": 38,
+        "offTicks": 44
+      }
+    ],
     "triggers": [
       {
-        "id": "stack_swap",
+        "id": "st_sw",
         "once": true,
-        "delayTicks": 18,
+        "delayTicks": 8,
         "condition": {
           "type": "onPlayersStacked"
         },
@@ -2680,7 +3252,7 @@
         }
       },
       {
-        "id": "stairs_g",
+        "id": "st_ok",
         "once": true,
         "condition": {
           "type": "onButtonPress",
@@ -2705,8 +3277,7 @@
   {
     "id": 160,
     "themeId": "gravity",
-    "name": "160. Paradoja Total IIIII",
-    "subtitle": "Laboratorio Cuántico · Cuidado con el espacio-tiempo",
+    "name": "160. Nivel Amable",
     "grid": [
       "################################",
       "#..............................#",
@@ -2740,18 +3311,27 @@
     "buttons": [],
     "lasers": [
       {
-        "id": "lp1",
+        "id": "px1",
         "orientation": "v",
         "col": 22,
         "row": 1,
         "length": 14,
         "onTicks": 40,
-        "offTicks": 52
+        "offTicks": 44
+      },
+      {
+        "id": "px2",
+        "orientation": "h",
+        "col": 10,
+        "row": 5,
+        "length": 12,
+        "onTicks": 32,
+        "offTicks": 56
       }
     ],
     "triggers": [
       {
-        "id": "par_grav",
+        "id": "px_g",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -2769,7 +3349,7 @@
         }
       },
       {
-        "id": "par_ungrav",
+        "id": "px_ug",
         "once": true,
         "condition": {
           "type": "onZoneEnter",
@@ -2787,7 +3367,7 @@
         }
       },
       {
-        "id": "par_swap",
+        "id": "px_sw",
         "once": true,
         "condition": {
           "type": "onBothNearGoal",

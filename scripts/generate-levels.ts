@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   GRID_COLS,
@@ -42,256 +42,505 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+const IRONIC_NAMES = [
+  'Paseo Inocente',
+  'Fácil, ¿No?',
+  'Nada Raro',
+  'Confía',
+  'Todo Bien',
+  'Casi Está',
+  'Sin Prisa',
+  'Calma',
+  'Solo un Salto',
+  'Pista Segura',
+  'Último Paso',
+  'Tranquilidad',
+  'Nivel Amable',
+  'Camino Recto',
+  'Sin Trucos',
+  'Directo a Meta',
+  'Otro Intento',
+  'Pan Comido',
+  'Bienvenidos',
+  'Qué Suerte',
+  'Poca Cosa',
+  'Suerte Doble',
+  'Por Aquí',
+  'No Mires',
+];
+
+function ironicName(id: number): string {
+  const base = IRONIC_NAMES[(id - 4) % IRONIC_NAMES.length];
+  return `${id}. ${base}`;
+}
+
+function buildTutorialLevels(): LevelDefinition[] {
+  // Nivel 1: tutorial de movimiento y meta (con sorpresa final)
+  const g1 = makeGrid();
+  fill(g1, 0, 15, 11, 3, '#');
+  fill(g1, 14, 15, 18, 3, '#');
+  fill(g1, 21, 15, 3, 3, '.');
+  fill(g1, 21, 15, 3, 1, '#');
+  fill(g1, 21, 17, 3, 1, '^');
+  g1[14][28] = 'G';
+  const lvl1: LevelDefinition = {
+    id: 1,
+    themeId: 'dungeon',
+    name: '1. Primer Paso',
+    subtitle: 'Ambos debéis entrar en la puerta para avanzar',
+    grid: toGridStrings(g1),
+    spawns: { p1: { col: 2, row: 14 }, p2: { col: 4, row: 14 } },
+    buttons: [],
+    triggers: [
+      {
+        id: 't1_fake',
+        once: true,
+        delayTicks: 6,
+        condition: { type: 'onZoneEnter', rect: { col: 19, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 21, row: 15, w: 2, h: 1 }] },
+      },
+      {
+        id: 't1_goal',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
+        action: { type: 'moveGoal', to: { col: 29, row: 14 } },
+      },
+    ],
+  };
+
+  // Nivel 2: tutorial de impulso sobre la cabeza
+  const g2 = makeGrid();
+  fill(g2, 0, 15, 32, 3, '#');
+  fill(g2, 11, 12, 11, 3, '#');
+  fill(g2, 12, 13, 9, 2, '.');
+  fill(g2, 22, 14, 3, 1, '^');
+  fill(g2, 25, 12, 6, 3, '#');
+  g2[11][15] = 'B';
+  g2[11][28] = 'G';
+  const lvl2: LevelDefinition = {
+    id: 2,
+    themeId: 'dungeon',
+    name: '2. Trabajo de Altura',
+    subtitle: 'Súbete encima de tu compañero para llegar más alto',
+    grid: toGridStrings(g2),
+    spawns: { p1: { col: 2, row: 14 }, p2: { col: 4, row: 14 } },
+    buttons: [{ id: 'b1', col: 15, row: 11 }],
+    triggers: [
+      {
+        id: 't2_stairs',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: {
+          type: 'spawnTiles',
+          tiles: [
+            { col: 9, row: 14 },
+            { col: 10, row: 13 },
+          ],
+        },
+      },
+      {
+        id: 't2_fake',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 19, row: 9, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 21, row: 12 }] },
+      },
+      {
+        id: 't2_spike_surprise',
+        once: true,
+        delayTicks: 10,
+        condition: { type: 'onZoneEnter', rect: { col: 25, row: 9, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 26, row: 11 }] },
+      },
+    ],
+  };
+
+  // Nivel 3: tutorial de botones y relevo
+  const g3 = makeGrid();
+  fill(g3, 0, 13, 10, 5, '#');
+  fill(g3, 10, 13, 9, 5, '.');
+  fill(g3, 19, 13, 13, 5, '#');
+  fill(g3, 22, 14, 1, 2, '.');
+  g3[15][22] = '^';
+  g3[12][8] = 'B';
+  g3[12][25] = 'B';
+  g3[12][29] = 'G';
+  const lvl3: LevelDefinition = {
+    id: 3,
+    themeId: 'dungeon',
+    name: '3. Relevo',
+    subtitle: 'Algunos botones requieren coordinación entre los dos',
+    grid: toGridStrings(g3),
+    spawns: { p1: { col: 2, row: 12 }, p2: { col: 4, row: 12 } },
+    buttons: [
+      { id: 'b1', col: 8, row: 12 },
+      { id: 'b2', col: 25, row: 12 },
+    ],
+    triggers: [
+      {
+        id: 't3_bridge',
+        once: false,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 10, row: 13, w: 9, h: 1 }] },
+      },
+      {
+        id: 't3_spikes',
+        once: false,
+        condition: { type: 'onButtonRelease', buttonId: 'b1' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 10, row: 13, w: 9, h: 1 }] },
+      },
+      {
+        id: 't3_hole',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 20, row: 10, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'removeTiles', tiles: [{ col: 22, row: 13 }] },
+      },
+      {
+        id: 't3_rescue',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b2' },
+        action: { type: 'spawnTiles', tiles: [{ col: 11, row: 11, w: 7, h: 1 }] },
+      },
+    ],
+  };
+
+  return [lvl1, lvl2, lvl3];
+}
+
 function buildDungeonLevel(idxInTheme: number): LevelDefinition {
   const id = idxInTheme + 1;
   const tier = Math.floor(idxInTheme / 8); // 0..4
   const arch = idxInTheme % 8;
-  const names = [
-    'Impulso Amigo',
-    'Suelo Traidor',
-    'Puerta Huidiza',
-    'Botón de Confianza',
-    'Techo de Sustos',
-    'Agujero Sorpresa',
-    'Escalera Fantasma',
-    'Trampa Doble',
-  ];
   const g = makeGrid();
-  fill(g, 0, 15, GRID_COLS, 3, '#');
-
   const buttons: ButtonDef[] = [];
   const triggers: TriggerRule[] = [];
-  const p1 = { col: 2, row: 14 };
-  const p2 = { col: 4, row: 14 };
+  const p1 = { col: 2, row: 13 };
+  const p2 = { col: 4, row: 13 };
+  const delayBase = Math.max(4, 16 - tier * 3);
 
   if (arch === 0) {
-    // Muro cooperativo de 3 bloques + botón escalera + fakeFloor antes de meta
-    const wallX = clamp(10 + (tier % 3), 9, 13);
-    const pitX = clamp(21 + (tier % 2), 20, 23);
-    const pitW = 2 + Math.min(2, Math.floor(tier / 2));
-    fill(g, wallX, 12, 32 - wallX - 1, 3, '#');
-    fill(g, wallX + 1, 13, pitX - wallX - 2, 2, '.');
-    fill(g, pitX, 12, pitW, 3, '.');
-    fill(g, pitX, 14, pitW, 1, '^');
-    g[11][wallX + 3] = 'B';
+    // Islas estrechas con doble engaño: colapsa suelo + caen pinchos en isla segura
+    fill(g, 0, 14, 7, 4, '#');
+    fill(g, 10, 14, 4, 4, '#');
+    fill(g, 17, 13, 4, 5, '#');
+    fill(g, 24, 12, 7, 6, '#');
+    fill(g, 9, 8, 12, 1, '#');
     g[11][28] = 'G';
-    buttons.push({ id: 'b1', col: wallX + 3, row: 11 });
-    triggers.push({
-      id: 'coop_stairs',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: wallX - 2, row: 14 },
-          { col: wallX - 1, row: 13 },
-        ],
-      },
-    });
-    triggers.push({
-      id: 'fake_edge',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: pitX - 2, row: 9, w: 2, h: 3 }, who: 'any' },
-      action: { type: 'fakeFloor', tiles: [{ col: pitX - 1, row: 12 }] },
-    });
-  } else if (arch === 1) {
-    // Serie de suelos falsos sobre pinchos
-    const startPit = 9;
-    const count = 2 + Math.min(2, Math.floor(tier / 2));
-    for (let i = 0; i < count; i++) {
-      const px = startPit + i * 6;
-      fill(g, px, 15, 2, 1, '^');
-      fill(g, px, 15, 2, 0, '.');
-      fill(g, px, 12, 2, 1, '#');
-      triggers.push({
-        id: `fake_${i}`,
+    triggers.push(
+      {
+        id: 'rm_is1',
         once: true,
-        delayTicks: Math.max(0, 12 - tier * 2),
-        condition: { type: 'onZoneEnter', rect: { col: px - 2, row: 11, w: 2, h: 4 }, who: 'any' },
-        action: { type: 'fakeFloor', tiles: [{ col: px, row: 12, w: 2, h: 1 }] },
-      });
-    }
-    fill(g, 26, 13, 5, 2, '#');
-    g[12][28] = 'G';
-  } else if (arch === 2) {
-    // Puerta huidiza hacia balcón cooperativo y segundo escape
-    const balX = clamp(16 + (tier % 3), 15, 19);
-    g[14][11] = 'G';
-    fill(g, balX, 12, 31 - balX, 3, '#');
-    fill(g, balX + 1, 13, 3, 2, '.');
-    g[11][balX + 2] = 'B';
-    buttons.push({ id: 'b1', col: balX + 2, row: 11 });
-    triggers.push({
-      id: 'flee_1',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 9, row: 12, w: 3, h: 3 }, who: 'any' },
-      action: { type: 'moveGoal', to: { col: balX + 5, row: 11 } },
-    });
-    triggers.push({
-      id: 'stairs_b1',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: balX - 2, row: 14 },
-          { col: balX - 1, row: 13 },
-        ],
+        delayTicks: delayBase,
+        condition: { type: 'onZoneEnter', rect: { col: 9, row: 11, w: 3, h: 3 }, who: 'any' },
+        action: { type: 'removeTiles', tiles: [{ col: 12, row: 14, w: 2, h: 1 }] },
       },
-    });
-    triggers.push({
-      id: 'flee_2',
-      once: true,
-      condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
-      action: { type: 'moveGoal', to: { col: 28, row: 11 } },
-    });
-  } else if (arch === 3) {
-    // Botón puente que se convierte en pinchos al soltarlo + puente superior de rescate
-    fill(g, 0, 13, 10, 5, '#');
-    fill(g, 10, 13, 9, 5, '.');
+      {
+        id: 'sp_ceil',
+        once: true,
+        delayTicks: Math.max(6, 14 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 16, row: 10, w: 3, h: 3 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 17, row: 9, w: 3, h: 1 }] },
+      },
+      {
+        id: 'sp_goal',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.4 },
+        action: { type: 'moveGoal', to: { col: 29, row: 11 } },
+      },
+      {
+        id: 'rm_end',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 24, row: 9, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 26, row: 12 }] },
+      }
+    );
+  } else if (arch === 1) {
+    // Puerta que huye 2 veces + pinchos sorpresa en el suelo
+    fill(g, 0, 14, 32, 4, '#');
+    const balX = clamp(15 + (tier % 3), 14, 17);
+    g[13][10] = 'G';
+    fill(g, balX, 11, 31 - balX, 3, '#');
+    fill(g, balX + 1, 12, 3, 2, '.');
+    g[10][balX + 2] = 'B';
+    buttons.push({ id: 'b1', col: balX + 2, row: 10 });
+    fill(g, 6, 8, 6, 1, '#');
+    triggers.push(
+      {
+        id: 'flee_1',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 8, row: 11, w: 3, h: 3 }, who: 'any' },
+        action: { type: 'moveGoal', to: { col: balX + 6, row: 10 } },
+      },
+      {
+        id: 'spike_floor',
+        once: true,
+        condition: { type: 'onJumpCount', count: 2 },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 11, row: 13, w: 2, h: 1 }] },
+      },
+      {
+        id: 'st_b1',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: balX - 2, row: 13 }, { col: balX - 1, row: 12 }] },
+      },
+      {
+        id: 'ceil_stack',
+        once: true,
+        delayTicks: delayBase,
+        condition: { type: 'onPlayersStacked' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 8, row: 9, w: 3, h: 1 }] },
+      },
+      {
+        id: 'flee_2',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.5 },
+        action: { type: 'moveGoal', to: { col: 28, row: 10 } },
+      }
+    );
+  } else if (arch === 2) {
+    // Puente con botón traidor + hueco tras cruzar + pincho al aterrizar
+    fill(g, 0, 13, 9, 5, '#');
+    fill(g, 9, 13, 10, 5, '.');
     fill(g, 19, 13, 13, 5, '#');
     p1.row = 12;
     p2.row = 12;
-    g[12][8] = 'B';
+    g[12][7] = 'B';
     g[12][25] = 'B';
     g[12][29] = 'G';
-    buttons.push({ id: 'b1', col: 8, row: 12 }, { id: 'b2', col: 25, row: 12 });
-    triggers.push({
-      id: 'bridge_hold',
-      once: false,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: { type: 'spawnTiles', tiles: [{ col: 10, row: 13, w: 9, h: 1 }] },
-    });
-    triggers.push({
-      id: 'bridge_spikes',
-      once: false,
-      condition: { type: 'onButtonRelease', buttonId: 'b1' },
-      action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 10, row: 13, w: 9, h: 1 }] },
-    });
-    if (tier >= 1) {
-      fill(g, 22, 14, 1, 2, '.');
-      g[15][22] = '^';
-      triggers.push({
-        id: 'trap_gap',
+    buttons.push({ id: 'b1', col: 7, row: 12 }, { id: 'b2', col: 25, row: 12 });
+    fill(g, 21, 14, 2, 2, '.');
+    fill(g, 21, 16, 2, 1, '^');
+    triggers.push(
+      {
+        id: 'br_on',
+        once: false,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 9, row: 13, w: 10, h: 1 }] },
+      },
+      {
+        id: 'br_off',
+        once: false,
+        condition: { type: 'onButtonRelease', buttonId: 'b1' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 9, row: 13, w: 10, h: 1 }] },
+      },
+      {
+        id: 'rm_after',
         once: true,
-        condition: { type: 'onZoneEnter', rect: { col: 20, row: 10, w: 2, h: 3 }, who: 'any' },
-        action: { type: 'removeTiles', tiles: [{ col: 22, row: 13 }] },
-      });
-    }
-    triggers.push({
-      id: 'rescue_bridge',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b2' },
-      action: { type: 'spawnTiles', tiles: [{ col: 11, row: 11, w: 7, h: 1 }] },
-    });
-  } else if (arch === 4) {
-    // Techo sorpresa con onJumpCount normal y simultáneo
-    fill(g, 5, 9, 17, 2, '#');
-    fill(g, 10, 14, 2, 1, '^');
-    fill(g, 16, 14, 2, 1, '^');
-    fill(g, 23, 12, 8, 3, '#');
-    g[11][28] = 'G';
-    triggers.push({
-      id: 'ceil_jump',
-      once: true,
-      condition: { type: 'onJumpCount', count: Math.max(2, 3 - Math.floor(tier / 2)) },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 7, row: 11, w: 3, h: 1 }] },
-    });
-    triggers.push({
-      id: 'ceil_sync',
-      once: true,
-      condition: { type: 'onJumpCount', count: 2, simultaneousWindowTicks: 20 },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 13, row: 11, w: 4, h: 1 }] },
-    });
-  } else if (arch === 5) {
-    // Huecos que desaparecen al caminar + escalón cooperativo
-    const gx = 10 + (tier % 2);
-    fill(g, gx, 15, 2, 3, '.');
-    fill(g, gx, 15, 2, 1, '#');
-    fill(g, 17, 15, 2, 3, '.');
-    fill(g, 17, 15, 2, 1, '#');
-    fill(g, 24, 13, 7, 2, '#');
-    g[12][28] = 'G';
-    triggers.push({
-      id: 'rm_1',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: gx - 2, row: 12, w: 2, h: 3 }, who: 'any' },
-      action: { type: 'removeTiles', tiles: [{ col: gx, row: 15, w: 2, h: 1 }] },
-    });
-    triggers.push({
-      id: 'rm_2',
-      once: true,
-      delayTicks: Math.max(0, 14 - tier * 3),
-      condition: { type: 'onZoneEnter', rect: { col: 15, row: 12, w: 2, h: 3 }, who: 'any' },
-      action: { type: 'removeTiles', tiles: [{ col: 17, row: 15, w: 2, h: 1 }] },
-    });
-  } else if (arch === 6) {
-    // Dos plataformas y escalera fantasma activada por botón
-    fill(g, 11, 12, 5, 3, '#');
-    fill(g, 21, 11, 10, 4, '#');
-    g[11][13] = 'B';
+        condition: { type: 'onZoneEnter', rect: { col: 19, row: 9, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'removeTiles', tiles: [{ col: 21, row: 13, w: 2, h: 1 }] },
+      },
+      {
+        id: 'rescue_sky',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b2' },
+        action: { type: 'spawnTiles', tiles: [{ col: 10, row: 11, w: 8, h: 1 }] },
+      },
+      {
+        id: 'troll_btn',
+        once: true,
+        delayTicks: Math.max(12, 28 - tier * 4),
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 5, row: 12 }] },
+      }
+    );
+  } else if (arch === 3) {
+    // Pasillo de techo bajo con pinchos por salto individual y salto conjunto
+    fill(g, 0, 14, 32, 4, '#');
+    fill(g, 5, 8, 17, 2, '#');
+    fill(g, 9, 13, 2, 1, '^');
+    fill(g, 14, 13, 2, 1, '^');
+    fill(g, 19, 13, 2, 1, '^');
+    fill(g, 24, 11, 7, 3, '#');
     g[10][28] = 'G';
-    fill(g, 16, 14, 5, 1, '^');
-    buttons.push({ id: 'b1', col: 13, row: 11 });
-    triggers.push({
-      id: 'bridge_top',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: 17, row: 11, w: 3, h: 1 },
-          { col: 9, row: 14 },
-          { col: 10, row: 13 },
-        ],
+    triggers.push(
+      {
+        id: 'c1',
+        once: true,
+        condition: { type: 'onJumpCount', count: 2 },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 7, row: 10, w: 3, h: 1 }] },
       },
-    });
-    triggers.push({
-      id: 'spike_surprise',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 22, row: 8, w: 2, h: 3 }, who: 'any' },
-      action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 25, row: 10 }] },
-    });
+      {
+        id: 'c2',
+        once: true,
+        condition: { type: 'onJumpCount', count: 2, simultaneousWindowTicks: 22 },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 12, row: 10, w: 4, h: 1 }] },
+      },
+      {
+        id: 'c3',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 17, row: 10, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 17, row: 10, w: 3, h: 1 }] },
+      },
+      {
+        id: 'rm_ledge',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 22, row: 9, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 24, row: 11 }] },
+      }
+    );
+  } else if (arch === 4) {
+    // Salto de fe con bloques fantasma sobre foso de pinchos
+    fill(g, 0, 14, 7, 4, '#');
+    fill(g, 7, 14, 18, 4, '.');
+    fill(g, 7, 16, 18, 1, '^');
+    fill(g, 9, 13, 3, 1, '#');
+    fill(g, 14, 12, 3, 1, '#');
+    fill(g, 19, 12, 3, 1, '#');
+    fill(g, 25, 13, 7, 5, '#');
+    g[12][28] = 'G';
+    triggers.push(
+      {
+        id: 'ff1',
+        once: true,
+        delayTicks: Math.max(8, 22 - tier * 3),
+        condition: { type: 'onZoneEnter', rect: { col: 9, row: 11, w: 2, h: 2 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 11, row: 13 }] },
+      },
+      {
+        id: 'ff2',
+        once: true,
+        delayTicks: Math.max(8, 20 - tier * 3),
+        condition: { type: 'onZoneEnter', rect: { col: 14, row: 10, w: 2, h: 2 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 16, row: 12 }] },
+      },
+      {
+        id: 'ff3',
+        once: true,
+        delayTicks: Math.max(8, 18 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 19, row: 10, w: 2, h: 2 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 21, row: 12 }] },
+      },
+      {
+        id: 'goal_shift',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 25, row: 10, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 26, row: 12 }] },
+      }
+    );
+  } else if (arch === 5) {
+    // Emboscada doble al apilarse + botón aéreo
+    fill(g, 0, 14, 32, 4, '#');
+    fill(g, 11, 11, 6, 3, '#');
+    fill(g, 17, 13, 5, 1, '^');
+    fill(g, 22, 11, 9, 3, '#');
+    fill(g, 10, 7, 8, 1, '#');
+    g[10][13] = 'B';
+    g[10][28] = 'G';
+    buttons.push({ id: 'b1', col: 13, row: 10 });
+    triggers.push(
+      {
+        id: 'bridge_air',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: {
+          type: 'spawnTiles',
+          tiles: [
+            { col: 18, row: 11, w: 3, h: 1 },
+            { col: 9, row: 13 },
+            { col: 10, row: 12 },
+          ],
+        },
+      },
+      {
+        id: 'stack_trap',
+        once: true,
+        delayTicks: Math.max(8, 18 - tier * 2),
+        condition: { type: 'onPlayersStacked' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 10, row: 8, w: 3, h: 1 }] },
+      },
+      {
+        id: 'fake_last',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 22, row: 8, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 24, row: 11 }] },
+      },
+      {
+        id: 'sp_last',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 26, row: 10 }] },
+      }
+    );
+  } else if (arch === 6) {
+    // Suelo que se abre en cascada detrás y delante
+    fill(g, 0, 14, 32, 4, '#');
+    fill(g, 8, 14, 3, 2, '.');
+    fill(g, 8, 14, 3, 1, '#');
+    fill(g, 8, 16, 3, 1, '^');
+    fill(g, 15, 14, 3, 2, '.');
+    fill(g, 15, 14, 3, 1, '#');
+    fill(g, 15, 16, 3, 1, '^');
+    fill(g, 23, 12, 8, 2, '#');
+    g[11][28] = 'G';
+    triggers.push(
+      {
+        id: 'cas1',
+        once: true,
+        delayTicks: Math.max(4, 14 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 6, row: 10, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'removeTiles', tiles: [{ col: 8, row: 14, w: 3, h: 1 }] },
+      },
+      {
+        id: 'cas2',
+        once: true,
+        delayTicks: Math.max(4, 12 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 13, row: 10, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'removeTiles', tiles: [{ col: 15, row: 14, w: 3, h: 1 }] },
+      },
+      {
+        id: 'cas3',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 20, row: 10, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 21, row: 13 }] },
+      },
+      {
+        id: 'cas_goal',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.1 },
+        action: { type: 'moveGoal', to: { col: 25, row: 11 } },
+      }
+    );
   } else {
-    // Trampa doble: pared + botón + puerta tímida + techo
-    fill(g, 12, 12, 10, 3, '#');
-    fill(g, 22, 14, 3, 1, '^');
-    fill(g, 25, 12, 6, 3, '#');
-    fill(g, 13, 8, 6, 1, '#');
-    g[11][16] = 'B';
-    g[11][20] = 'G';
-    buttons.push({ id: 'b1', col: 16, row: 11 });
-    triggers.push({
-      id: 'stairs_d',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: 10, row: 14 },
-          { col: 11, row: 13 },
-        ],
+    // Combo Mazmorra: pared + techo + botón + puerta fugitiva
+    fill(g, 0, 14, 32, 4, '#');
+    fill(g, 12, 11, 9, 3, '#');
+    fill(g, 21, 13, 4, 1, '^');
+    fill(g, 25, 11, 6, 3, '#');
+    fill(g, 12, 7, 7, 1, '#');
+    g[10][16] = 'B';
+    g[10][19] = 'G';
+    buttons.push({ id: 'b1', col: 16, row: 10 });
+    triggers.push(
+      {
+        id: 'cm_st',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 10, row: 13 }, { col: 11, row: 12 }] },
       },
-    });
-    triggers.push({
-      id: 'ceil_d',
-      once: true,
-      condition: { type: 'onPlayersStacked' },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 14, row: 9, w: 3, h: 1 }] },
-    });
-    triggers.push({
-      id: 'flee_d',
-      once: true,
-      condition: { type: 'onBothNearGoal', radiusTiles: 2.2 },
-      action: { type: 'moveGoal', to: { col: 28, row: 11 } },
-    });
+      {
+        id: 'cm_ceil',
+        once: true,
+        condition: { type: 'onJumpCount', count: 3 },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 13, row: 8, w: 4, h: 1 }] },
+      },
+      {
+        id: 'cm_flee',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.4 },
+        action: { type: 'moveGoal', to: { col: 29, row: 10 } },
+      },
+      {
+        id: 'cm_fake',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 18, row: 8, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 20, row: 11 }] },
+      }
+    );
   }
 
   return {
     id,
     themeId: 'dungeon',
-    name: `${id}. ${names[arch]}${tier > 0 ? ` ${'I'.repeat(tier + 1)}` : ''}`,
-    subtitle: 'Mazmorra Engañosa · Desconfía de cada bloque',
+    name: ironicName(id),
     grid: toGridStrings(g),
     spawns: { p1, p2 },
     buttons,
@@ -303,256 +552,178 @@ function buildFactoryLevel(idxInTheme: number): LevelDefinition {
   const id = 41 + idxInTheme;
   const tier = Math.floor(idxInTheme / 8);
   const arch = idxInTheme % 8;
-  const names = [
-    'Cinta Engañosa',
-    'Sierra Patrulla',
-    'Elevador Gemelo',
-    'Prensa Retardada',
-    'Reloj de Sierras',
-    'Puente Grúa',
-    'Túnel Industrial',
-    'Fábrica Loca',
-  ];
   const g = makeGrid();
   const movingEntities: MovingEntityDef[] = [];
   const buttons: ButtonDef[] = [];
   const triggers: TriggerRule[] = [];
   const p1 = { col: 2, row: 13 };
   const p2 = { col: 4, row: 13 };
-  const speedScale = Math.max(85, 190 - tier * 20);
+  const period = Math.max(70, 148 - tier * 17);
 
   if (arch === 0) {
-    fill(g, 0, 14, 8, 4, '#');
-    fill(g, 23, 14, 9, 4, '#');
+    // Doble cinta sobre vacío real + sierras cruzadas
+    fill(g, 0, 14, 7, 4, '#');
+    fill(g, 24, 14, 8, 4, '#');
     g[13][28] = 'G';
-    movingEntities.push({
-      id: 'p_main',
-      kind: 'platform',
-      fromCol: 9,
-      fromRow: 14,
-      toCol: 19,
-      toRow: 14,
-      w: 3,
-      h: 0.7,
-      periodTicks: speedScale + 30,
-    });
-    if (tier >= 1) {
-      movingEntities.push({
-        id: 's_mid',
-        kind: 'saw',
-        fromCol: 15,
-        fromRow: 8,
-        toCol: 15,
-        toRow: 12.5,
-        w: 1.2,
-        h: 1.2,
-        periodTicks: speedScale,
-      });
-    }
+    movingEntities.push(
+      { id: 'f_p1', kind: 'platform', fromCol: 8, fromRow: 14, toCol: 14, toRow: 13, w: 2.6, h: 0.7, periodTicks: period + 36 },
+      { id: 'f_p2', kind: 'platform', fromCol: 16, fromRow: 12.5, toCol: 21, toRow: 14, w: 2.6, h: 0.7, periodTicks: period + 36, phaseTicks: Math.round((period + 36) / 2) },
+      { id: 'f_s1', kind: 'saw', fromCol: 15, fromRow: 7.5, toCol: 15, toRow: 12.8, w: 1.2, h: 1.2, periodTicks: period },
+      { id: 'f_s2', kind: 'saw', fromCol: 21, fromRow: 12.5, toCol: 21, toRow: 8, w: 1.1, h: 1.1, periodTicks: period + 12 }
+    );
   } else if (arch === 1) {
+    // Corredor de 4 sierras desfasadas
     fill(g, 0, 14, 32, 4, '#');
-    fill(g, 24, 12, 7, 2, '#');
-    g[11][28] = 'G';
-    const sawCount = 2 + Math.min(2, Math.floor(tier / 2));
-    for (let i = 0; i < sawCount; i++) {
-      const col = 9 + i * 5;
+    fill(g, 25, 11, 6, 3, '#');
+    g[10][28] = 'G';
+    for (let i = 0; i < 4; i++) {
+      const col = 8 + i * 4.2;
       movingEntities.push({
-        id: `saw_${i}`,
+        id: `fs_${i}`,
         kind: 'saw',
         fromCol: col,
         fromRow: 13,
         toCol: col,
-        toRow: 9.5,
+        toRow: 8.5,
         w: 1.2,
         h: 1.2,
-        periodTicks: speedScale + i * 16,
-        phaseTicks: i * 30,
+        periodTicks: period + i * 8,
+        phaseTicks: i * 24,
       });
     }
+    triggers.push({
+      id: 'f_end_sp',
+      once: true,
+      condition: { type: 'onZoneEnter', rect: { col: 22, row: 10, w: 2, h: 4 }, who: 'any' },
+      action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 23, row: 13 }] },
+    });
   } else if (arch === 2) {
-    fill(g, 0, 14, 8, 4, '#');
+    // Elevadores verticales con techo y sierras horizontales
+    fill(g, 0, 14, 7, 4, '#');
     fill(g, 13, 11, 5, 1, '#');
-    fill(g, 23, 10, 9, 8, '#');
-    g[9][28] = 'G';
+    fill(g, 23, 9, 9, 9, '#');
+    g[8][28] = 'G';
     movingEntities.push(
-      {
-        id: 'elev_1',
-        kind: 'platform',
-        fromCol: 8.5,
-        fromRow: 14,
-        toCol: 8.5,
-        toRow: 11,
-        w: 3,
-        h: 0.7,
-        periodTicks: speedScale + 20,
-      },
-      {
-        id: 'elev_2',
-        kind: 'platform',
-        fromCol: 18.8,
-        fromRow: 13.5,
-        toCol: 18.8,
-        toRow: 10,
-        w: 3,
-        h: 0.7,
-        periodTicks: speedScale + 20,
-        phaseTicks: Math.round((speedScale + 20) / 2),
-      }
+      { id: 'el1', kind: 'platform', fromCol: 8, fromRow: 14, toCol: 8, toRow: 11, w: 2.6, h: 0.7, periodTicks: period + 26 },
+      { id: 'el2', kind: 'platform', fromCol: 18.8, fromRow: 13.5, toCol: 18.8, toRow: 9, w: 2.6, h: 0.7, periodTicks: period + 26, phaseTicks: 45 },
+      { id: 'el_s', kind: 'saw', fromCol: 12, fromRow: 9.8, toCol: 18, toRow: 9.8, w: 1.1, h: 1.1, periodTicks: period + 10 }
     );
   } else if (arch === 3) {
+    // Dominó con retardos escalonados + prensa en el techo
     fill(g, 0, 14, 32, 4, '#');
-    fill(g, 8, 8, 16, 2, '#');
-    fill(g, 24, 12, 7, 2, '#');
+    fill(g, 6, 8, 20, 2, '#');
+    fill(g, 10, 15, 10, 2, '.');
+    fill(g, 10, 16, 10, 1, '^');
+    fill(g, 25, 12, 6, 2, '#');
     g[11][28] = 'G';
+    for (let i = 0; i < 4; i++) {
+      triggers.push({
+        id: `dom_${i}`,
+        once: true,
+        delayTicks: Math.max(8, 16 + i * 10 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 7 + i, row: 11, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'removeTiles', tiles: [{ col: 10 + i * 2, row: 14, w: 2, h: 1 }] },
+      });
+    }
     triggers.push({
-      id: 'delay_spikes_1',
+      id: 'press_c',
       once: true,
-      delayTicks: Math.max(20, 48 - tier * 6),
-      condition: { type: 'onZoneEnter', rect: { col: 7, row: 11, w: 3, h: 3 }, who: 'any' },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 10, row: 10, w: 3, h: 1 }] },
+      delayTicks: Math.max(10, 26 - tier * 4),
+      condition: { type: 'onZoneEnter', rect: { col: 12, row: 10, w: 4, h: 4 }, who: 'any' },
+      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 12, row: 10, w: 4, h: 1 }] },
     });
-    triggers.push({
-      id: 'delay_fake_floor',
-      once: true,
-      delayTicks: Math.max(18, 42 - tier * 5),
-      condition: { type: 'onZoneEnter', rect: { col: 15, row: 11, w: 3, h: 3 }, who: 'any' },
-      action: { type: 'removeTiles', tiles: [{ col: 17, row: 14, w: 2, h: 1 }] },
-    });
-    fill(g, 17, 15, 2, 1, '^');
   } else if (arch === 4) {
+    // Sierras horizontales a dos alturas
     fill(g, 0, 14, 32, 4, '#');
     g[13][28] = 'G';
     movingEntities.push(
-      {
-        id: 'hsaw_1',
-        kind: 'saw',
-        fromCol: 8,
-        fromRow: 13,
-        toCol: 17,
-        toRow: 13,
-        w: 1.2,
-        h: 1.2,
-        periodTicks: speedScale + 30,
-      },
-      {
-        id: 'hsaw_2',
-        kind: 'saw',
-        fromCol: 18,
-        fromRow: 10.5,
-        toCol: 25,
-        toRow: 10.5,
-        w: 1.2,
-        h: 1.2,
-        periodTicks: speedScale + 10,
-      }
+      { id: 'hs1', kind: 'saw', fromCol: 7, fromRow: 13, toCol: 17, toRow: 13, w: 1.2, h: 1.2, periodTicks: period + 18 },
+      { id: 'hs2', kind: 'saw', fromCol: 16, fromRow: 10.6, toCol: 25, toRow: 10.6, w: 1.2, h: 1.2, periodTicks: period },
+      { id: 'hs3', kind: 'saw', fromCol: 24, fromRow: 13, toCol: 14, toRow: 13, w: 1.1, h: 1.1, periodTicks: period + 26 }
     );
+    triggers.push({
+      id: 'hs_hop',
+      once: true,
+      condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
+      action: { type: 'moveGoal', to: { col: 26, row: 13 } },
+    });
   } else if (arch === 5) {
+    // Grúa activada por botón + trampa retardada bajo el botón
     fill(g, 0, 14, 9, 4, '#');
     fill(g, 22, 14, 10, 4, '#');
     g[13][7] = 'B';
     g[13][28] = 'G';
     buttons.push({ id: 'b1', col: 7, row: 13 });
-    triggers.push({
-      id: 'crane_enable',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: { type: 'spawnTiles', tiles: [{ col: 21, row: 14 }] },
-    });
-    movingEntities.push({
-      id: 'crane_plat',
-      kind: 'platform',
-      fromCol: 10,
-      fromRow: 14,
-      toCol: 18,
-      toRow: 14,
-      w: 3,
-      h: 0.7,
-      periodTicks: speedScale + 10,
-      triggerBit: 0,
-    });
-  } else if (arch === 6) {
-    fill(g, 0, 14, 32, 4, '#');
-    fill(g, 11, 11, 10, 3, '#');
-    fill(g, 22, 13, 2, 1, '^');
-    g[10][15] = 'B';
-    g[13][28] = 'G';
-    buttons.push({ id: 'b1', col: 15, row: 10 });
-    triggers.push({
-      id: 'stairs_f',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: 9, row: 13 },
-          { col: 10, row: 12 },
-        ],
-      },
-    });
-    movingEntities.push({
-      id: 'tunnel_saw',
-      kind: 'saw',
-      fromCol: 12,
-      fromRow: 10,
-      toCol: 19,
-      toRow: 10,
-      w: 1.1,
-      h: 1.1,
-      periodTicks: speedScale + 20,
-    });
-  } else {
-    fill(g, 0, 14, 8, 4, '#');
-    fill(g, 14, 12, 4, 6, '#');
-    fill(g, 23, 12, 9, 6, '#');
-    g[11][28] = 'G';
-    movingEntities.push(
+    triggers.push(
       {
-        id: 'mix_p1',
-        kind: 'platform',
-        fromCol: 9,
-        fromRow: 14,
-        toCol: 11,
-        toRow: 12,
-        w: 2.8,
-        h: 0.7,
-        periodTicks: speedScale + 15,
+        id: 'crane_on',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 21, row: 14 }] },
       },
       {
-        id: 'mix_p2',
-        kind: 'platform',
-        fromCol: 18.5,
-        fromRow: 13.5,
-        toCol: 20,
-        toRow: 11.5,
-        w: 2.8,
-        h: 0.7,
-        periodTicks: speedScale + 15,
-      },
-      {
-        id: 'mix_s',
-        kind: 'saw',
-        fromCol: 16,
-        fromRow: 8,
-        toCol: 16,
-        toRow: 11,
-        w: 1.2,
-        h: 1.2,
-        periodTicks: speedScale,
+        id: 'crane_troll',
+        once: true,
+        delayTicks: Math.max(24, 52 - tier * 6),
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 6, row: 13 }] },
       }
     );
+    movingEntities.push(
+      { id: 'cr_p', kind: 'platform', fromCol: 10, fromRow: 14, toCol: 18, toRow: 14, w: 2.6, h: 0.7, periodTicks: period + 14, triggerBit: 0 },
+      { id: 'cr_s', kind: 'saw', fromCol: 15, fromRow: 8, toCol: 15, toRow: 13, w: 1.2, h: 1.2, periodTicks: period + 6 }
+    );
+  } else if (arch === 6) {
+    // Plataforma + sierra + botón cooperativo
+    fill(g, 0, 14, 32, 4, '#');
+    fill(g, 11, 11, 10, 3, '#');
+    fill(g, 21, 13, 3, 1, '^');
+    fill(g, 24, 11, 7, 3, '#');
+    g[10][15] = 'B';
+    g[10][28] = 'G';
+    buttons.push({ id: 'b1', col: 15, row: 10 });
+    triggers.push(
+      {
+        id: 'f6_st',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 9, row: 13 }, { col: 10, row: 12 }] },
+      },
+      {
+        id: 'f6_rm',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 19, row: 8, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 20, row: 11 }] },
+      }
+    );
+    movingEntities.push(
+      { id: 'f6_s1', kind: 'saw', fromCol: 12, fromRow: 10, toCol: 19, toRow: 10, w: 1.1, h: 1.1, periodTicks: period + 10 },
+      { id: 'f6_s2', kind: 'saw', fromCol: 26, fromRow: 7, toCol: 26, toRow: 10, w: 1.1, h: 1.1, periodTicks: period + 6 }
+    );
+  } else {
+    // Fábrica final de tramo: todo vacío + elevadores + sierras
+    fill(g, 0, 14, 7, 4, '#');
+    fill(g, 14, 12, 3, 6, '#');
+    fill(g, 24, 11, 8, 7, '#');
+    g[10][28] = 'G';
+    movingEntities.push(
+      { id: 'fm_p1', kind: 'platform', fromCol: 8, fromRow: 14, toCol: 11, toRow: 12, w: 2.5, h: 0.7, periodTicks: period + 18 },
+      { id: 'fm_p2', kind: 'platform', fromCol: 18, fromRow: 13.5, toCol: 20.5, toRow: 11, w: 2.5, h: 0.7, periodTicks: period + 18 },
+      { id: 'fm_s1', kind: 'saw', fromCol: 15.5, fromRow: 7.5, toCol: 15.5, toRow: 11, w: 1.2, h: 1.2, periodTicks: period },
+      { id: 'fm_s2', kind: 'saw', fromCol: 25, fromRow: 6, toCol: 25, toRow: 10, w: 1.1, h: 1.1, periodTicks: period + 12 }
+    );
     triggers.push({
-      id: 'goal_hop_f',
+      id: 'fm_goal',
       once: true,
-      condition: { type: 'onBothNearGoal', radiusTiles: 2.2 },
-      action: { type: 'moveGoal', to: { col: 25, row: 11 } },
+      condition: { type: 'onBothNearGoal', radiusTiles: 2.1 },
+      action: { type: 'moveGoal', to: { col: 29, row: 10 } },
     });
   }
 
   return {
     id,
     themeId: 'factory',
-    name: `${id}. ${names[arch]}${tier > 0 ? ` ${'I'.repeat(tier + 1)}` : ''}`,
-    subtitle: 'Fábrica Mecánica · Sincroniza con las sierras',
+    name: ironicName(id),
     grid: toGridStrings(g),
     spawns: { p1, p2 },
     buttons,
@@ -565,170 +736,213 @@ function buildIceLevel(idxInTheme: number): LevelDefinition {
   const id = 81 + idxInTheme;
   const tier = Math.floor(idxInTheme / 8);
   const arch = idxInTheme % 8;
-  const names = [
-    'Pista de Hielo',
-    'Viento Helado',
-    'Estalactita Tímida',
-    'Puente de Escarcha',
-    'Frenado Imposible',
-    'Vendaval Coop',
-    'Glaciar Traidor',
-    'Ventisca Final',
-  ];
   const g = makeGrid();
   const buttons: ButtonDef[] = [];
   const movingEntities: MovingEntityDef[] = [];
   const triggers: TriggerRule[] = [];
   const p1 = { col: 2, row: 14 };
   const p2 = { col: 4, row: 14 };
-  const windPower = 48 + tier * 10;
+  const wind = 64 + tier * 6; // máx ~88 px/s
 
   if (arch === 0) {
-    fill(g, 0, 15, 32, 3, '#');
-    fill(g, 6, 15, 19, 1, 'I');
-    fill(g, 13, 14, 2, 1, '^');
-    fill(g, 20, 14, 2, 1, '^');
-    g[14][28] = 'G';
-  } else if (arch === 1) {
-    fill(g, 0, 15, 32, 3, '#');
-    fill(g, 7, 15, 16, 1, 'I');
-    fill(g, 24, 13, 7, 2, '#');
+    // Islas cortas de hielo sobre vacío
+    fill(g, 0, 15, 6, 3, '#');
+    fill(g, 8, 15, 3, 1, 'I');
+    fill(g, 13, 14, 3, 1, 'I');
+    fill(g, 18, 13, 3, 1, 'I');
+    fill(g, 24, 13, 8, 5, '#');
+    fill(g, 24, 13, 3, 1, 'I');
     g[12][28] = 'G';
-    triggers.push({
-      id: 'wind_push',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 6, row: 10, w: 3, h: 5 }, who: 'any' },
-      action: { type: 'setWind', vx: tier % 2 === 0 ? -windPower : windPower },
-    });
-  } else if (arch === 2) {
+    triggers.push(
+      {
+        id: 'iw_0',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 8, row: 11, w: 3, h: 4 }, who: 'any' },
+        action: { type: 'setWind', vx: wind },
+      },
+      {
+        id: 'iw_rev',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 17, row: 9, w: 3, h: 4 }, who: 'any' },
+        action: { type: 'setWind', vx: -wind },
+      }
+    );
+  } else if (arch === 1) {
+    // Pista larga de hielo con cambio brusco de viento y pinchos
     fill(g, 0, 15, 32, 3, '#');
-    fill(g, 6, 15, 18, 1, 'I');
-    fill(g, 7, 8, 17, 2, '#');
+    fill(g, 5, 15, 22, 1, 'I');
+    fill(g, 11, 14, 2, 1, '^');
+    fill(g, 17, 14, 2, 1, '^');
+    fill(g, 23, 14, 2, 1, '^');
     g[14][28] = 'G';
+    triggers.push(
+      {
+        id: 'iw1',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 6, row: 10, w: 3, h: 5 }, who: 'any' },
+        action: { type: 'setWind', vx: -wind },
+      },
+      {
+        id: 'iw2',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 15, row: 10, w: 3, h: 5 }, who: 'any' },
+        action: { type: 'setWind', vx: wind },
+      },
+      {
+        id: 'is_end',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
+        action: { type: 'moveGoal', to: { col: 26, row: 14 } },
+      }
+    );
+  } else if (arch === 2) {
+    // Lluvia escalonada de estalactitas sobre pista de hielo
+    fill(g, 0, 15, 32, 3, '#');
+    fill(g, 6, 15, 20, 1, 'I');
+    fill(g, 7, 8, 19, 2, '#');
+    g[14][28] = 'G';
+    for (let i = 0; i < 4; i++) {
+      triggers.push({
+        id: `ic_${i}`,
+        once: true,
+        delayTicks: Math.max(8, 22 - tier * 3),
+        condition: { type: 'onZoneEnter', rect: { col: 7 + i * 4, row: 10, w: 3, h: 5 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 9 + i * 4, row: 10, w: 2, h: 1 }] },
+      });
+    }
     triggers.push({
-      id: 'icicle_1',
+      id: 'ic_w',
       once: true,
-      delayTicks: Math.max(12, 32 - tier * 5),
-      condition: { type: 'onZoneEnter', rect: { col: 9, row: 10, w: 3, h: 5 }, who: 'any' },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 11, row: 10, w: 3, h: 1 }] },
+      condition: { type: 'onZoneEnter', rect: { col: 12, row: 10, w: 2, h: 5 }, who: 'any' },
+      action: { type: 'setWind', vx: wind },
     });
-    triggers.push({
-      id: 'icicle_2',
-      once: true,
-      delayTicks: Math.max(12, 28 - tier * 4),
-      condition: { type: 'onZoneEnter', rect: { col: 16, row: 10, w: 3, h: 5 }, who: 'any' },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 18, row: 10, w: 3, h: 1 }] },
-    });
+  } else if (arch === 3) {
+    // Puente de hielo falso sobre pinchos
+    fill(g, 0, 15, 8, 3, '#');
+    fill(g, 8, 15, 16, 1, 'I');
+    fill(g, 8, 17, 16, 1, '^');
+    fill(g, 24, 15, 8, 3, '#');
+    g[14][28] = 'G';
+    triggers.push(
+      {
+        id: 'fi1',
+        once: true,
+        delayTicks: Math.max(6, 18 - tier * 3),
+        condition: { type: 'onZoneEnter', rect: { col: 9, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 11, row: 15, w: 2, h: 1 }] },
+      },
+      {
+        id: 'fi2',
+        once: true,
+        delayTicks: Math.max(6, 16 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 14, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 16, row: 15, w: 2, h: 1 }] },
+      },
+      {
+        id: 'fi3',
+        once: true,
+        delayTicks: Math.max(6, 14 - tier * 2),
+        condition: { type: 'onZoneEnter', rect: { col: 19, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 21, row: 15, w: 2, h: 1 }] },
+      }
+    );
   } else if (arch === 4) {
-    fill(g, 0, 15, 11, 3, '#');
-    fill(g, 5, 15, 6, 1, 'I');
-    fill(g, 14, 15, 6, 3, 'I');
+    // Slalom de hielo con sierras
+    fill(g, 0, 15, 9, 3, '#');
+    fill(g, 5, 15, 4, 1, 'I');
+    fill(g, 12, 15, 8, 3, 'I');
     fill(g, 23, 15, 9, 3, '#');
     fill(g, 23, 15, 4, 1, 'I');
     g[14][28] = 'G';
-    movingEntities.push({
-      id: 'ice_saw',
-      kind: 'saw',
-      fromCol: 17,
-      fromRow: 11,
-      toCol: 17,
-      toRow: 14,
-      w: 1.1,
-      h: 1.1,
-      periodTicks: Math.max(85, 150 - tier * 15),
+    const sp = Math.max(72, 125 - tier * 12);
+    movingEntities.push(
+      { id: 'is1', kind: 'saw', fromCol: 14, fromRow: 10.5, toCol: 14, toRow: 14, w: 1.1, h: 1.1, periodTicks: sp },
+      { id: 'is2', kind: 'saw', fromCol: 18, fromRow: 14, toCol: 18, toRow: 10.5, w: 1.1, h: 1.1, periodTicks: sp }
+    );
+    triggers.push({
+      id: 'is_wind',
+      once: true,
+      condition: { type: 'onZoneEnter', rect: { col: 10, row: 10, w: 3, h: 5 }, who: 'any' },
+      action: { type: 'setWind', vx: tier % 2 === 0 ? wind : -wind },
     });
   } else if (arch === 5) {
+    // Muro cooperativo resbaladizo contra viento
     fill(g, 0, 15, 32, 3, '#');
     fill(g, 12, 12, 19, 3, '#');
-    fill(g, 12, 12, 14, 1, 'I');
-    g[11][16] = 'B';
+    fill(g, 12, 12, 13, 1, 'I');
+    g[11][17] = 'B';
     g[11][28] = 'G';
-    buttons.push({ id: 'b1', col: 16, row: 11 });
-    triggers.push({
-      id: 'wind_coop',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 5, row: 10, w: 3, h: 5 }, who: 'any' },
-      action: { type: 'setWind', vx: -windPower },
-    });
-    triggers.push({
-      id: 'stairs_ice',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: 10, row: 14 },
-          { col: 11, row: 13 },
-        ],
+    buttons.push({ id: 'b1', col: 17, row: 11 });
+    triggers.push(
+      {
+        id: 'ic_wcoop',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 5, row: 10, w: 3, h: 5 }, who: 'any' },
+        action: { type: 'setWind', vx: -wind },
       },
-    });
-  } else if (arch === 3) {
-    fill(g, 0, 15, 10, 3, '#');
-    fill(g, 10, 15, 10, 1, 'I');
-    fill(g, 20, 15, 12, 3, '#');
-    fill(g, 20, 15, 5, 1, 'I');
-    g[14][28] = 'G';
-    triggers.push({
-      id: 'fake_ice_1',
-      once: true,
-      delayTicks: Math.max(12, 26 - tier * 3),
-      condition: { type: 'onZoneEnter', rect: { col: 11, row: 12, w: 3, h: 3 }, who: 'any' },
-      action: { type: 'fakeFloor', tiles: [{ col: 13, row: 15, w: 2, h: 1 }] },
-    });
-    triggers.push({
-      id: 'fake_ice_2',
-      once: true,
-      delayTicks: Math.max(12, 24 - tier * 3),
-      condition: { type: 'onZoneEnter', rect: { col: 16, row: 12, w: 3, h: 3 }, who: 'any' },
-      action: { type: 'fakeFloor', tiles: [{ col: 17, row: 15, w: 2, h: 1 }] },
-    });
+      {
+        id: 'ic_st',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 10, row: 14 }, { col: 11, row: 13 }] },
+      },
+      {
+        id: 'ic_sp',
+        once: true,
+        delayTicks: Math.max(8, 18 - tier * 2),
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 21, row: 11 }] },
+      }
+    );
   } else if (arch === 6) {
-    fill(g, 0, 15, 9, 3, '#');
-    fill(g, 22, 14, 10, 4, '#');
-    fill(g, 22, 14, 5, 1, 'I');
-    g[13][28] = 'G';
-    movingEntities.push({
-      id: 'ice_plat',
-      kind: 'platform',
-      fromCol: 10,
-      fromRow: 15,
-      toCol: 18,
-      toRow: 13.5,
-      w: 3,
-      h: 0.7,
-      periodTicks: Math.max(95, 165 - tier * 15),
-    });
+    // Plataforma móvil sobre vacío con viento cruzado y sierra
+    fill(g, 0, 15, 8, 3, '#');
+    fill(g, 23, 13, 9, 5, '#');
+    fill(g, 23, 13, 4, 1, 'I');
+    g[12][28] = 'G';
+    movingEntities.push(
+      { id: 'ig_p', kind: 'platform', fromCol: 9, fromRow: 15, toCol: 19, toRow: 13, w: 2.6, h: 0.7, periodTicks: Math.max(80, 140 - tier * 12) },
+      { id: 'ig_s', kind: 'saw', fromCol: 14, fromRow: 9, toCol: 14, toRow: 13, w: 1.1, h: 1.1, periodTicks: Math.max(70, 118 - tier * 10) }
+    );
     triggers.push({
-      id: 'wind_glacier',
+      id: 'ig_w',
       once: true,
       condition: { type: 'onZoneEnter', rect: { col: 8, row: 9, w: 4, h: 6 }, who: 'any' },
-      action: { type: 'setWind', vx: windPower * (tier % 2 === 0 ? 1 : -1) },
+      action: { type: 'setWind', vx: wind * (tier % 2 === 0 ? 1 : -1) },
     });
   } else {
+    // Ventisca: hielo + doble cambio de viento + puerta huidiza
     fill(g, 0, 15, 32, 3, '#');
     fill(g, 6, 15, 22, 1, 'I');
     fill(g, 11, 14, 2, 1, '^');
     fill(g, 19, 14, 2, 1, '^');
     g[14][28] = 'G';
-    triggers.push({
-      id: 'blizzard_wind',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 6, row: 11, w: 2, h: 4 }, who: 'any' },
-      action: { type: 'setWind', vx: windPower },
-    });
-    triggers.push({
-      id: 'blizzard_goal',
-      once: true,
-      condition: { type: 'onBothNearGoal', radiusTiles: 2.2 },
-      action: { type: 'moveGoal', to: { col: 25, row: 14 } },
-    });
+    triggers.push(
+      {
+        id: 'bl_w1',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 6, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'setWind', vx: wind },
+      },
+      {
+        id: 'bl_w2',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 15, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'setWind', vx: -wind },
+      },
+      {
+        id: 'bl_g',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.2 },
+        action: { type: 'moveGoal', to: { col: 25, row: 14 } },
+      }
+    );
   }
 
   return {
     id,
     themeId: 'ice',
-    name: `${id}. ${names[arch]}${tier > 0 ? ` ${'I'.repeat(tier + 1)}` : ''}`,
-    subtitle: 'Caverna Helada · Controla el deslizamiento',
+    name: ironicName(id),
     grid: toGridStrings(g),
     spawns: { p1, p2 },
     buttons,
@@ -741,172 +955,204 @@ function buildGravityLevel(idxInTheme: number): LevelDefinition {
   const id = 121 + idxInTheme;
   const tier = Math.floor(idxInTheme / 8);
   const arch = idxInTheme % 8;
-  const names = [
-    'Salto Cuántico',
-    'Techo es Suelo',
-    'Cambio de Cuerpo',
-    'Pasillo Láser',
-    'Gravedad Doble',
-    'Rebote Traidor',
-    'Torre Apilada',
-    'Paradoja Total',
-  ];
   const g = makeGrid();
-  fill(g, 0, 15, GRID_COLS, 3, '#');
   const buttons: ButtonDef[] = [];
   const lasers: LaserDef[] = [];
   const triggers: TriggerRule[] = [];
   const p1 = { col: 2, row: 14 };
   const p2 = { col: 4, row: 14 };
-  const laserOff = Math.max(48, 92 - tier * 10);
+  const laserOff = Math.max(42, 72 - tier * 7);
 
   if (arch === 0) {
-    // Trampolín 'J' para subir a balcón alto de 5 bloques
-    g[15][8] = 'J';
-    fill(g, 11, 10, 11, 2, '#');
-    g[11][22] = '.';
-    fill(g, 24, 12, 7, 3, '#');
-    g[11][28] = 'G';
-    if (tier >= 1) {
-      lasers.push({ id: 'l1', orientation: 'v', col: 17, row: 1, length: 9, onTicks: 42, offTicks: laserOff });
-    }
+    // Cadena de trampolines sobre vacío + láseres sincronizados
+    fill(g, 0, 15, 7, 3, '#');
+    g[15][6] = 'J';
+    fill(g, 11, 13, 3, 1, '#');
+    g[13][13] = 'J';
+    fill(g, 18, 12, 3, 1, '#');
+    g[12][20] = 'J';
+    fill(g, 24, 11, 8, 7, '#');
+    g[10][28] = 'G';
+    lasers.push(
+      { id: 'gl1', orientation: 'v', col: 16, row: 1, length: 14, onTicks: 38, offTicks: laserOff },
+      { id: 'gl2', orientation: 'v', col: 22, row: 1, length: 14, onTicks: 38, offTicks: laserOff, offsetTicks: 24 }
+    );
   } else if (arch === 1) {
-    // Inversión de gravedad con botón para volver a bajar
-    fill(g, 11, 1, 12, 2, '#');
+    // Gravedad alterna techo/suelo con pinchos opuestos
+    fill(g, 0, 15, 32, 3, '#');
+    fill(g, 11, 1, 11, 1, '#');
+    fill(g, 12, 14, 9, 1, '^');
     g[14][8] = 'B';
-    g[2][19] = 'B';
     g[14][28] = 'G';
-    buttons.push({ id: 'b1', col: 8, row: 14 }, { id: 'b2', col: 19, row: 2 });
-    triggers.push({
-      id: 'grav_up',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: { type: 'gravityFlip', inverted: true },
-    });
-    triggers.push({
-      id: 'grav_down',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 18, row: 1, w: 3, h: 4 }, who: 'any' },
-      action: { type: 'gravityFlip', inverted: false },
-    });
+    buttons.push({ id: 'b1', col: 8, row: 14 });
+    triggers.push(
+      {
+        id: 'gv_up',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'gravityFlip', inverted: true },
+      },
+      {
+        id: 'gv_dn',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 20, row: 1, w: 3, h: 6 }, who: 'any' },
+        action: { type: 'gravityFlip', inverted: false },
+      },
+      {
+        id: 'gv_sp',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 15, row: 1, w: 2, h: 5 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 17, row: 2 }] },
+      }
+    );
   } else if (arch === 2) {
-    // Swap P1 <-> P2 en pleno avance
-    fill(g, 12, 13, 2, 2, '#');
-    fill(g, 20, 14, 2, 1, '^');
+    // Swap en zonas estrechas con pinchos
+    fill(g, 0, 15, 32, 3, '#');
+    fill(g, 10, 13, 2, 2, '#');
+    fill(g, 16, 14, 2, 1, '^');
+    fill(g, 22, 14, 2, 1, '^');
     g[14][28] = 'G';
-    triggers.push({
-      id: 'swap_mid',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 15, row: 10, w: 2, h: 5 }, who: 'any' },
-      action: { type: 'swapPlayers' },
-    });
-    triggers.push({
-      id: 'swap_goal',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 23, row: 11, w: 2, h: 4 }, who: 'any' },
-      action: { type: 'swapPlayers' },
-    });
+    triggers.push(
+      {
+        id: 'sw1',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 14, row: 10, w: 2, h: 5 }, who: 'any' },
+        action: { type: 'swapPlayers' },
+      },
+      {
+        id: 'sw2',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 20, row: 10, w: 2, h: 5 }, who: 'any' },
+        action: { type: 'swapPlayers' },
+      },
+      {
+        id: 'sw_g',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
+        action: { type: 'moveGoal', to: { col: 25, row: 14 } },
+      }
+    );
   } else if (arch === 3) {
-    // Pasillo de láseres intermitentes
+    // Láseres cruzados horizontales y verticales
+    fill(g, 0, 15, 32, 3, '#');
     g[14][28] = 'G';
-    const count = 2 + Math.min(2, Math.floor(tier / 2));
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < 4; i++) {
       lasers.push({
-        id: `las_${i}`,
+        id: `lv_${i}`,
         orientation: 'v',
-        col: 9 + i * 5,
+        col: 8 + i * 4.5,
         row: 1,
         length: 14,
-        onTicks: 40,
+        onTicks: 38,
         offTicks: laserOff,
-        offsetTicks: i * 28,
+        offsetTicks: i * 20,
       });
     }
-  } else if (arch === 4) {
-    // Doble salto con trampolines y láser horizontal
-    g[15][7] = 'J';
-    g[15][16] = 'J';
-    fill(g, 11, 12, 4, 3, '#');
-    fill(g, 20, 11, 11, 4, '#');
-    g[10][28] = 'G';
     lasers.push({
-      id: 'lh_1',
+      id: 'lh_cross',
       orientation: 'h',
       col: 1,
-      row: 8,
-      length: 20,
-      onTicks: 38,
-      offTicks: laserOff,
+      row: 12,
+      length: 26,
+      onTicks: 34,
+      offTicks: laserOff + 14,
     });
+  } else if (arch === 4) {
+    // Rebote bajo láser horizontal
+    fill(g, 0, 15, 32, 3, '#');
+    g[15][7] = 'J';
+    g[15][16] = 'J';
+    fill(g, 11, 12, 3, 3, '#');
+    fill(g, 20, 11, 11, 4, '#');
+    g[10][28] = 'G';
+    lasers.push(
+      { id: 'lb1', orientation: 'h', col: 1, row: 7, length: 24, onTicks: 36, offTicks: laserOff },
+      { id: 'lb2', orientation: 'v', col: 24, row: 1, length: 10, onTicks: 36, offTicks: laserOff, offsetTicks: 26 }
+    );
   } else if (arch === 5) {
-    // Rebote que activa pinchos arriba en el techo
-    g[15][10] = 'J';
-    fill(g, 8, 5, 6, 1, '#');
-    g[15][19] = 'J';
-    fill(g, 23, 12, 8, 3, '#');
+    // Trampolín trampa: al rebotar salen pinchos arriba
+    fill(g, 0, 15, 32, 3, '#');
+    g[15][9] = 'J';
+    fill(g, 7, 5, 6, 1, '#');
+    g[15][18] = 'J';
+    fill(g, 16, 5, 6, 1, '#');
+    fill(g, 24, 12, 7, 3, '#');
     g[11][28] = 'G';
-    triggers.push({
-      id: 'ceil_bounce_trap',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 10, row: 7, w: 3, h: 4 }, who: 'any' },
-      action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 10, row: 6, w: 3, h: 1 }] },
-    });
+    triggers.push(
+      {
+        id: 'bt1',
+        once: true,
+        delayTicks: Math.max(4, 10 - tier),
+        condition: { type: 'onZoneEnter', rect: { col: 8, row: 8, w: 3, h: 4 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 9, row: 6, w: 2, h: 1 }] },
+      },
+      {
+        id: 'bt2',
+        once: true,
+        delayTicks: Math.max(4, 10 - tier),
+        condition: { type: 'onZoneEnter', rect: { col: 17, row: 8, w: 3, h: 4 }, who: 'any' },
+        action: { type: 'spawnSpikes', dir: 'down', tiles: [{ col: 18, row: 6, w: 2, h: 1 }] },
+      }
+    );
   } else if (arch === 6) {
-    // onPlayersStacked dispara swapPlayers o láser
+    // Apilarse dispara swap + láser protector
+    fill(g, 0, 15, 32, 3, '#');
     fill(g, 12, 12, 8, 3, '#');
     g[11][15] = 'B';
     g[14][28] = 'G';
     buttons.push({ id: 'b1', col: 15, row: 11 });
-    triggers.push({
-      id: 'stack_swap',
-      once: true,
-      delayTicks: 18,
-      condition: { type: 'onPlayersStacked' },
-      action: { type: 'swapPlayers' },
-    });
-    triggers.push({
-      id: 'stairs_g',
-      once: true,
-      condition: { type: 'onButtonPress', buttonId: 'b1' },
-      action: {
-        type: 'spawnTiles',
-        tiles: [
-          { col: 10, row: 14 },
-          { col: 11, row: 13 },
-        ],
+    lasers.push({ id: 'ls_g', orientation: 'v', col: 23, row: 1, length: 14, onTicks: 38, offTicks: laserOff });
+    triggers.push(
+      {
+        id: 'st_sw',
+        once: true,
+        delayTicks: Math.max(8, 16 - tier * 2),
+        condition: { type: 'onPlayersStacked' },
+        action: { type: 'swapPlayers' },
       },
-    });
+      {
+        id: 'st_ok',
+        once: true,
+        condition: { type: 'onButtonPress', buttonId: 'b1' },
+        action: { type: 'spawnTiles', tiles: [{ col: 10, row: 14 }, { col: 11, row: 13 }] },
+      }
+    );
   } else {
     // Paradoja: trampolín + gravedad + swap + láser
+    fill(g, 0, 15, 32, 3, '#');
     g[15][7] = 'J';
     fill(g, 12, 10, 8, 1, '#');
     g[14][28] = 'G';
-    lasers.push({ id: 'lp1', orientation: 'v', col: 22, row: 1, length: 14, onTicks: 40, offTicks: laserOff });
-    triggers.push({
-      id: 'par_grav',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 13, row: 7, w: 2, h: 3 }, who: 'any' },
-      action: { type: 'gravityFlip', inverted: true },
-    });
-    triggers.push({
-      id: 'par_ungrav',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 18, row: 1, w: 3, h: 5 }, who: 'any' },
-      action: { type: 'gravityFlip', inverted: false },
-    });
-    triggers.push({
-      id: 'par_swap',
-      once: true,
-      condition: { type: 'onBothNearGoal', radiusTiles: 2.5 },
-      action: { type: 'swapPlayers' },
-    });
+    lasers.push(
+      { id: 'px1', orientation: 'v', col: 22, row: 1, length: 14, onTicks: 40, offTicks: laserOff },
+      { id: 'px2', orientation: 'h', col: 10, row: 5, length: 12, onTicks: 32, offTicks: laserOff + 12 }
+    );
+    triggers.push(
+      {
+        id: 'px_g',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 13, row: 7, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'gravityFlip', inverted: true },
+      },
+      {
+        id: 'px_ug',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 18, row: 1, w: 3, h: 5 }, who: 'any' },
+        action: { type: 'gravityFlip', inverted: false },
+      },
+      {
+        id: 'px_sw',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.5 },
+        action: { type: 'swapPlayers' },
+      }
+    );
   }
 
   return {
     id,
     themeId: 'gravity',
-    name: `${id}. ${names[arch]}${tier > 0 ? ` ${'I'.repeat(tier + 1)}` : ''}`,
-    subtitle: 'Laboratorio Cuántico · Cuidado con el espacio-tiempo',
+    name: ironicName(id),
     grid: toGridStrings(g),
     spawns: { p1, p2 },
     buttons,
@@ -919,211 +1165,227 @@ function buildInfernoLevel(idxInTheme: number): LevelDefinition {
   const id = 161 + idxInTheme;
   const tier = Math.floor(idxInTheme / 8);
   const arch = idxInTheme % 8;
-  const names = [
-    'Espejo Infernal',
-    'Atados Juntos',
-    'Hielo en Llamas',
-    'Sierras del Revés',
-    'Puerta Rebelde',
-    'Salto Invertido',
-    'Prueba de Fe',
-    'Corona del Diablo',
-  ];
   const g = makeGrid();
-  fill(g, 0, 15, GRID_COLS, 3, '#');
   const buttons: ButtonDef[] = [];
   const movingEntities: MovingEntityDef[] = [];
   const lasers: LaserDef[] = [];
   const triggers: TriggerRule[] = [];
   const p1 = { col: 2, row: 14 };
   const p2 = { col: 4, row: 14 };
+  const sawPeriod = Math.max(66, 118 - tier * 11);
+  const laserOff = Math.max(40, 68 - tier * 6);
 
   if (arch === 0) {
-    // Controles invertidos + muro cooperativo + botón restaurador
+    // Inversión repentina en pleno salto + doble botón
+    fill(g, 0, 15, 32, 3, '#');
     fill(g, 13, 12, 7, 3, '#');
     g[11][15] = 'B';
     g[11][18] = 'B';
-    g[14][10] = '^';
+    fill(g, 9, 14, 2, 1, '^');
     fill(g, 24, 12, 7, 3, '#');
     g[11][28] = 'G';
     buttons.push({ id: 'b1', col: 15, row: 11 }, { id: 'b2', col: 18, row: 11 });
     triggers.push(
       {
-        id: 'inv_on',
+        id: 'ii1',
         once: true,
-        condition: { type: 'onZoneEnter', rect: { col: 6, row: 11, w: 2, h: 4 }, who: 'any' },
+        condition: { type: 'onZoneEnter', rect: { col: 6, row: 10, w: 2, h: 5 }, who: 'any' },
         action: { type: 'invertControls', active: true },
       },
       {
-        id: 'st_inf',
+        id: 'ii_st',
         once: true,
         condition: { type: 'onButtonPress', buttonId: 'b1' },
-        action: {
-          type: 'spawnTiles',
-          tiles: [
-            { col: 11, row: 14 },
-            { col: 12, row: 13 },
-          ],
-        },
+        action: { type: 'spawnTiles', tiles: [{ col: 11, row: 14 }, { col: 12, row: 13 }] },
       },
       {
-        id: 'inv_off',
+        id: 'ii_off',
         once: true,
         condition: { type: 'onButtonPress', buttonId: 'b2' },
         action: { type: 'invertControls', active: false },
+      },
+      {
+        id: 'ii_end',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 25, row: 9, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'invertControls', active: true },
       }
     );
   } else if (arch === 1) {
-    // Cuerda invisible: si se separan demasiado se invierten controles
-    fill(g, 10, 14, 2, 1, '^');
-    fill(g, 18, 14, 2, 1, '^');
+    // Cuerda estricta onPlayerSeparated + sierras + pinchos
+    fill(g, 0, 15, 32, 3, '#');
+    fill(g, 9, 14, 2, 1, '^');
+    fill(g, 17, 14, 2, 1, '^');
+    fill(g, 23, 14, 2, 1, '^');
     g[14][28] = 'G';
+    movingEntities.push(
+      { id: 'is_a', kind: 'saw', fromCol: 13, fromRow: 10, toCol: 13, toRow: 14, w: 1.2, h: 1.2, periodTicks: sawPeriod },
+      { id: 'is_b', kind: 'saw', fromCol: 20, fromRow: 14, toCol: 20, toRow: 10, w: 1.2, h: 1.2, periodTicks: sawPeriod }
+    );
     triggers.push({
-      id: 'sep_invert',
+      id: 'tight_rope',
       once: false,
-      condition: { type: 'onPlayerSeparated', maxDistTiles: Math.max(5, 8 - Math.floor(tier / 2)) },
+      condition: { type: 'onPlayerSeparated', maxDistTiles: Math.max(4.5, 6.4 - tier * 0.4) },
       action: { type: 'invertControls', active: true },
     });
-    movingEntities.push({
-      id: 'inf_saw',
-      kind: 'saw',
-      fromCol: 14,
-      fromRow: 10,
-      toCol: 14,
-      toRow: 14,
-      w: 1.2,
-      h: 1.2,
-      periodTicks: Math.max(85, 140 - tier * 12),
-    });
   } else if (arch === 2) {
-    // Hielo + viento + controles invertidos
-    fill(g, 6, 15, 19, 1, 'I');
+    // Hielo + viento + inversión + láser
+    fill(g, 0, 15, 32, 3, '#');
+    fill(g, 6, 15, 20, 1, 'I');
     g[14][28] = 'G';
+    lasers.push({ id: 'ih_l', orientation: 'v', col: 18, row: 1, length: 14, onTicks: 36, offTicks: laserOff });
     triggers.push(
       {
-        id: 'ice_inv',
+        id: 'ih_i',
         once: true,
         condition: { type: 'onZoneEnter', rect: { col: 7, row: 11, w: 3, h: 4 }, who: 'any' },
         action: { type: 'invertControls', active: true },
       },
       {
-        id: 'ice_w',
+        id: 'ih_w',
         once: true,
-        condition: { type: 'onZoneEnter', rect: { col: 14, row: 11, w: 3, h: 4 }, who: 'any' },
-        action: { type: 'setWind', vx: 45 + tier * 8 },
+        condition: { type: 'onZoneEnter', rect: { col: 12, row: 11, w: 3, h: 4 }, who: 'any' },
+        action: { type: 'setWind', vx: 60 + tier * 6 },
+      },
+      {
+        id: 'ih_r',
+        once: true,
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
+        action: { type: 'moveGoal', to: { col: 25, row: 14 } },
       }
     );
   } else if (arch === 3) {
-    // Sierras móviles + inversión de controles
+    // Triple sierra + gravedad + controles espejo
+    fill(g, 0, 15, 32, 3, '#');
     g[14][28] = 'G';
     movingEntities.push(
-      {
-        id: 'si_1',
-        kind: 'saw',
-        fromCol: 9,
-        fromRow: 14,
-        toCol: 14,
-        toRow: 14,
-        w: 1.2,
-        h: 1.2,
-        periodTicks: Math.max(80, 130 - tier * 12),
-      },
-      {
-        id: 'si_2',
-        kind: 'saw',
-        fromCol: 17,
-        fromRow: 14,
-        toCol: 23,
-        toRow: 14,
-        w: 1.2,
-        h: 1.2,
-        periodTicks: Math.max(80, 120 - tier * 10),
-      }
+      { id: 'ms1', kind: 'saw', fromCol: 8, fromRow: 14, toCol: 13, toRow: 14, w: 1.2, h: 1.2, periodTicks: sawPeriod },
+      { id: 'ms2', kind: 'saw', fromCol: 15, fromRow: 10.5, toCol: 20, toRow: 10.5, w: 1.2, h: 1.2, periodTicks: sawPeriod },
+      { id: 'ms3', kind: 'saw', fromCol: 18, fromRow: 14, toCol: 24, toRow: 14, w: 1.2, h: 1.2, periodTicks: sawPeriod }
     );
-    triggers.push({
-      id: 'si_inv',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 15, row: 10, w: 2, h: 5 }, who: 'any' },
-      action: { type: 'invertControls', active: true },
-    });
-  } else if (arch === 4) {
-    // Puerta rebelde que se escapa 2 veces + fakeFloor
-    g[14][14] = 'G';
-    fill(g, 19, 13, 12, 2, '#');
-    fill(g, 22, 13, 2, 1, '#');
-    fill(g, 22, 14, 2, 1, '^');
     triggers.push(
       {
-        id: 'reb_1',
+        id: 'ms_inv',
         once: true,
-        condition: { type: 'onZoneEnter', rect: { col: 12, row: 11, w: 3, h: 4 }, who: 'any' },
-        action: { type: 'moveGoal', to: { col: 21, row: 12 } },
+        condition: { type: 'onZoneEnter', rect: { col: 12, row: 10, w: 2, h: 5 }, who: 'any' },
+        action: { type: 'invertControls', active: true },
       },
       {
-        id: 'reb_fake',
+        id: 'ms_un',
         once: true,
-        condition: { type: 'onZoneEnter', rect: { col: 19, row: 10, w: 2, h: 3 }, who: 'any' },
-        action: { type: 'fakeFloor', tiles: [{ col: 22, row: 13 }] },
+        condition: { type: 'onZoneEnter', rect: { col: 24, row: 10, w: 2, h: 5 }, who: 'any' },
+        action: { type: 'invertControls', active: false },
+      }
+    );
+  } else if (arch === 4) {
+    // Triple troleo de puerta + suelo falso + swap
+    fill(g, 0, 15, 32, 3, '#');
+    g[14][12] = 'G';
+    fill(g, 18, 13, 13, 2, '#');
+    fill(g, 21, 14, 2, 1, '^');
+    triggers.push(
+      {
+        id: 'tr_g1',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 10, row: 11, w: 3, h: 4 }, who: 'any' },
+        action: { type: 'moveGoal', to: { col: 20, row: 12 } },
       },
       {
-        id: 'reb_2',
+        id: 'tr_ff',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 18, row: 10, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'fakeFloor', tiles: [{ col: 21, row: 13 }] },
+      },
+      {
+        id: 'tr_g2',
         once: true,
         condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
         action: { type: 'moveGoal', to: { col: 28, row: 12 } },
+      },
+      {
+        id: 'tr_sw',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 25, row: 9, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'swapPlayers' },
       }
     );
   } else if (arch === 5) {
-    // Trampolín + láser + controles invertidos
+    // Trampolín + láser + espejo + gravedad
+    fill(g, 0, 15, 32, 3, '#');
     g[15][8] = 'J';
     fill(g, 12, 11, 8, 1, '#');
     g[14][28] = 'G';
-    lasers.push({ id: 'il1', orientation: 'v', col: 21, row: 1, length: 14, onTicks: 40, offTicks: Math.max(48, 86 - tier * 8) });
-    triggers.push({
-      id: 'ij_inv',
-      once: true,
-      condition: { type: 'onZoneEnter', rect: { col: 12, row: 8, w: 3, h: 3 }, who: 'any' },
-      action: { type: 'invertControls', active: true },
-    });
-  } else if (arch === 6) {
-    // Botón puente con retardo + swap
-    fill(g, 10, 15, 11, 3, '.');
-    g[14][8] = 'B';
-    g[14][25] = 'B';
-    g[14][28] = 'G';
-    buttons.push({ id: 'b1', col: 8, row: 14 }, { id: 'b2', col: 25, row: 14 });
+    lasers.push(
+      { id: 'il_1', orientation: 'v', col: 21, row: 1, length: 14, onTicks: 38, offTicks: laserOff },
+      { id: 'il_2', orientation: 'h', col: 10, row: 7, length: 14, onTicks: 34, offTicks: laserOff + 10 }
+    );
     triggers.push(
       {
-        id: 'f_br',
+        id: 'il_inv',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 12, row: 8, w: 3, h: 3 }, who: 'any' },
+        action: { type: 'invertControls', active: true },
+      },
+      {
+        id: 'il_grav',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 17, row: 8, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'gravityFlip', inverted: true },
+      },
+      {
+        id: 'il_ug',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 22, row: 1, w: 4, h: 6 }, who: 'any' },
+        action: { type: 'gravityFlip', inverted: false },
+      }
+    );
+  } else if (arch === 6) {
+    // Puente botón + sierra + swap + espejo
+    fill(g, 0, 15, 9, 3, '#');
+    fill(g, 9, 15, 12, 3, '.');
+    fill(g, 21, 15, 11, 3, '#');
+    g[14][7] = 'B';
+    g[14][25] = 'B';
+    g[14][28] = 'G';
+    buttons.push({ id: 'b1', col: 7, row: 14 }, { id: 'b2', col: 25, row: 14 });
+    movingEntities.push({ id: 'ib_s', kind: 'saw', fromCol: 14, fromRow: 9, toCol: 14, toRow: 13.5, w: 1.1, h: 1.1, periodTicks: sawPeriod });
+    triggers.push(
+      {
+        id: 'ib_on',
         once: false,
         condition: { type: 'onButtonPress', buttonId: 'b1' },
-        action: { type: 'spawnTiles', tiles: [{ col: 10, row: 15, w: 11, h: 1 }] },
+        action: { type: 'spawnTiles', tiles: [{ col: 9, row: 15, w: 12, h: 1 }] },
       },
       {
-        id: 'f_sp',
+        id: 'ib_off',
         once: false,
         condition: { type: 'onButtonRelease', buttonId: 'b1' },
-        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 10, row: 15, w: 11, h: 1 }] },
+        action: { type: 'spawnSpikes', dir: 'up', tiles: [{ col: 9, row: 15, w: 12, h: 1 }] },
       },
       {
-        id: 'f_rescue',
+        id: 'ib_res',
         once: true,
         condition: { type: 'onButtonPress', buttonId: 'b2' },
-        action: { type: 'spawnTiles', tiles: [{ col: 12, row: 13, w: 7, h: 1 }] },
+        action: { type: 'spawnTiles', tiles: [{ col: 11, row: 13, w: 8, h: 1 }] },
       },
       {
-        id: 'f_swap',
+        id: 'ib_sw',
         once: true,
-        condition: { type: 'onBothNearGoal', radiusTiles: 2.5 },
+        condition: { type: 'onBothNearGoal', radiusTiles: 2.3 },
         action: { type: 'swapPlayers' },
       }
     );
   } else {
-    // Corona del Diablo: mezcla total con hielo, trampolín, láser, sierra y controles invertidos
+    // Finale / Nivel 200: Corona del Diablo (todas las mecánicas)
+    fill(g, 0, 15, 32, 3, '#');
     fill(g, 6, 15, 6, 1, 'I');
     g[15][12] = 'J';
     fill(g, 16, 11, 7, 1, '#');
     g[14][28] = 'G';
-    lasers.push({ id: 'cl1', orientation: 'v', col: 24, row: 1, length: 14, onTicks: 38, offTicks: Math.max(46, 84 - tier * 8) });
+    lasers.push(
+      { id: 'cl1', orientation: 'v', col: 24, row: 1, length: 14, onTicks: 38, offTicks: laserOff },
+      { id: 'cl2', orientation: 'h', col: 14, row: 6, length: 12, onTicks: 32, offTicks: laserOff + 10 }
+    );
     movingEntities.push({
       id: 'cs1',
       kind: 'saw',
@@ -1133,14 +1395,26 @@ function buildInfernoLevel(idxInTheme: number): LevelDefinition {
       toRow: 8,
       w: 1.1,
       h: 1.1,
-      periodTicks: Math.max(75, 125 - tier * 10),
+      periodTicks: sawPeriod,
     });
     triggers.push(
+      {
+        id: 'c_w',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 6, row: 11, w: 2, h: 4 }, who: 'any' },
+        action: { type: 'setWind', vx: 58 },
+      },
       {
         id: 'c_inv',
         once: true,
         condition: { type: 'onZoneEnter', rect: { col: 16, row: 8, w: 2, h: 3 }, who: 'any' },
         action: { type: 'invertControls', active: true },
+      },
+      {
+        id: 'c_sw',
+        once: true,
+        condition: { type: 'onZoneEnter', rect: { col: 20, row: 8, w: 2, h: 3 }, who: 'any' },
+        action: { type: 'swapPlayers' },
       },
       {
         id: 'c_uninv',
@@ -1160,8 +1434,7 @@ function buildInfernoLevel(idxInTheme: number): LevelDefinition {
   return {
     id,
     themeId: 'inferno',
-    name: `${id}. ${names[arch]}${tier > 0 ? ` ${'I'.repeat(tier + 1)}` : ''}`,
-    subtitle: 'Infierno Espejo · Solo para leyendas cooperativas',
+    name: id === 200 ? '200. Corona del Diablo' : ironicName(id),
     grid: toGridStrings(g),
     spawns: { p1, p2 },
     buttons,
@@ -1171,22 +1444,11 @@ function buildInfernoLevel(idxInTheme: number): LevelDefinition {
   };
 }
 
-function loadLegacyFirstFive(): LevelDefinition[] {
-  const out: LevelDefinition[] = [];
-  for (let i = 1; i <= 5; i++) {
-    const full = resolve(process.cwd(), `src/levels/level${i}.json`);
-    const raw = JSON.parse(readFileSync(full, 'utf-8')) as Omit<LevelDefinition, 'themeId'>;
-    out.push({ ...raw, id: i, themeId: 'dungeon' });
-  }
-  return out;
-}
-
 const outDir = resolve(process.cwd(), 'src/levels');
 mkdirSync(outDir, { recursive: true });
 
-const legacy5 = loadLegacyFirstFive();
-const theme1: LevelDefinition[] = [...legacy5];
-for (let i = 5; i < 40; i++) {
+const theme1: LevelDefinition[] = [...buildTutorialLevels()];
+for (let i = 3; i < 40; i++) {
   theme1.push(buildDungeonLevel(i));
 }
 const theme2: LevelDefinition[] = Array.from({ length: 40 }, (_, i) => buildFactoryLevel(i));
@@ -1209,9 +1471,12 @@ for (const bundle of bundles) {
     if (errs.length > 0) {
       throw new Error(`Validación fallida en ${bundle.file}:\n${errs.join('\n')}`);
     }
+    if (lvl.id >= 4 && lvl.subtitle !== undefined) {
+      throw new Error(`Nivel ${lvl.id} NO debe tener subtitle (solo tutorial 1–3).`);
+    }
   }
   writeFileSync(resolve(outDir, bundle.file), JSON.stringify(bundle.levels, null, 2) + '\n', 'utf-8');
   console.log(`✓ ${bundle.file}: ${bundle.levels.length} niveles válidos`);
   total += bundle.levels.length;
 }
-console.log(`\nTotal generado: ${total} niveles declarativos en 5 temáticas.`);
+console.log(`\nTotal generado: ${total} niveles (solo 1–3 tutorial, 4–200 sin spoilers).`);

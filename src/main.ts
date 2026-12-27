@@ -1,16 +1,26 @@
 import './style.css';
 import { Capacitor } from '@capacitor/core';
+import { Haptics } from './audio/Haptics.ts';
 import { SoundFX } from './audio/SoundFX.ts';
 import { APP_CONFIG } from './config.ts';
+import {
+  applyEditorTool,
+  createBlankEditorState,
+  editorStateToLevel,
+  type EditorState,
+  type EditorTool,
+} from './editor/LevelEditor.ts';
 import { Renderer } from './engine/Renderer.ts';
 import { GameSession, type SessionMode } from './game/GameSession.ts';
 import { KeyboardControls } from './input/KeyboardControls.ts';
 import { TouchControls } from './input/TouchControls.ts';
 import { LEVELS, TOTAL_LEVELS, getLevelsByTheme } from './levels/index.ts';
+import { GRID_COLS, GRID_ROWS } from './levels/LevelSchema.ts';
 import { THEMES, getThemeMeta, type ThemeId } from './levels/Themes.ts';
+import type { PingKind } from './net/GameTransport.ts';
 import { NearbyTransport, isNearbyNativeAvailable, type NearbyEndpoint } from './net/NearbyTransport.ts';
 import { PeerJSTransport } from './net/PeerJSTransport.ts';
-import { ProgressStore } from './storage/ProgressStore.ts';
+import { ProgressStore, SAME_PROFILE_ID } from './storage/ProgressStore.ts';
 import { GitHubUpdater, type ReleaseInfo } from './updater/GitHubUpdater.ts';
 
 type MenuScreen = 'splash' | 'options';
@@ -21,6 +31,9 @@ type ActiveModal =
   | { type: 'levels-themes'; from: 'options' | 'playing' }
   | { type: 'levels-grid'; themeId: ThemeId; from: 'options' | 'playing' }
   | { type: 'new-profile' }
+  | { type: 'backup'; json: string; status?: string; isError?: boolean }
+  | { type: 'editor' }
+  | { type: 'reconnecting'; secondsLeft: number; detail: string }
   | { type: 'online-menu' }
   | { type: 'online-host'; code: string; status: string; isError?: boolean }
   | { type: 'online-join'; codeInput: string; status: string; isError?: boolean }
@@ -45,12 +58,14 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLDivElement;
 
 const sfx = new SoundFX();
+const haptics = new Haptics();
 const renderer = new Renderer(canvas);
 const keyboard = new KeyboardControls(() => sfx.unlock());
 const touch = new TouchControls(canvas, () => sfx.unlock());
 const updater = new GitHubUpdater();
 const progress = new ProgressStore(TOTAL_LEVELS);
 
+const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 const isTouchDevice =
   Capacitor.isNativePlatform() ||
   window.matchMedia?.('(pointer: coarse)').matches ||
@@ -61,8 +76,19 @@ let menuScreen: MenuScreen = 'splash';
 let activeModal: ActiveModal = null;
 let peerTransport: PeerJSTransport | null = null;
 let nearbyTransport: NearbyTransport | null = null;
-let remotePlayerName = 'Invitado';
+let remotePlayerName = 'Compañero';
 let remoteUnlockedLevel = TOTAL_LEVELS;
+let initialProgressSynced = false;
+let intentionalDisconnect = false;
+let lastNetMeta:
+  | null
+  | { kind: 'peerjs'; role: 'host' | 'guest'; code: string }
+  | { kind: 'nearby'; role: 'host' | 'guest'; hostName: string } = null;
+let reconnectTimer: number | null = null;
+let reconnectRetryTimer: number | null = null;
+let reconnectDeadlineMs = 0;
+
+let editorState: EditorState = createBlankEditorState();
 let toastText: string | null = null;
 let toastTimer: number | null = null;
 let checkingUpdate = false;
@@ -74,6 +100,8 @@ let hudState = {
   deaths: 0,
   won: false,
   hasNextLevel: true,
+  remotePaused: false,
+  customLevel: false,
 };
 
 function getEffectiveUnlocked(): number {
@@ -86,7 +114,7 @@ function getEffectiveUnlocked(): number {
   return Math.min(progress.getActiveP1().unlockedLevel, progress.getActiveP2().unlockedLevel);
 }
 
-const session = new GameSession(renderer, keyboard, touch, sfx, {
+const session = new GameSession(renderer, keyboard, touch, sfx, haptics, {
   onHudUpdate: (info) => {
     hudState = info;
     renderUI();
@@ -108,11 +136,14 @@ const session = new GameSession(renderer, keyboard, touch, sfx, {
     remoteUnlockedLevel = Math.max(1, unlockedLevel);
     remotePlayerName = playerName || 'Compañero';
     if (session.getMode() === 'host') {
-      const allowedMax = getEffectiveUnlocked();
-      if (session.getLevelId() > allowedMax) {
-        session.selectLevel(allowedMax);
+      const commonLevel = getEffectiveUnlocked();
+      if (!initialProgressSynced) {
+        initialProgressSynced = true;
+        session.selectLevel(commonLevel);
+        showToast(`${remotePlayerName} unido · Empezando en Nivel común ${commonLevel}`);
+      } else if (session.getLevelId() > commonLevel) {
+        session.selectLevel(commonLevel);
       }
-      showToast(`${remotePlayerName} conectado (máx. común: Nivel ${allowedMax})`);
     }
     renderUI();
   },
@@ -137,7 +168,22 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function clearReconnectTimers(): void {
+  if (reconnectTimer !== null) {
+    window.clearInterval(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (reconnectRetryTimer !== null) {
+    window.clearInterval(reconnectRetryTimer);
+    reconnectRetryTimer = null;
+  }
+}
+
 function stopActiveTransports(): void {
+  intentionalDisconnect = true;
+  clearReconnectTimers();
+  lastNetMeta = null;
+  initialProgressSynced = false;
   if (peerTransport) {
     peerTransport.disconnect();
     peerTransport = null;
@@ -149,8 +195,98 @@ function stopActiveTransports(): void {
   remoteUnlockedLevel = TOTAL_LEVELS;
 }
 
+function startReconnectWindow(detail: string): void {
+  if (intentionalDisconnect || !lastNetMeta || session.getMode() === 'menu') {
+    showToast(detail || 'Conexión cerrada.', 4000);
+    session.returnToMenu(progress.getActiveP1().unlockedLevel);
+    menuScreen = 'options';
+    stopActiveTransports();
+    renderUI();
+    return;
+  }
+
+  clearReconnectTimers();
+  session.setPaused(true, false);
+  reconnectDeadlineMs = Date.now() + 15_000;
+  activeModal = { type: 'reconnecting', secondsLeft: 15, detail };
+  renderUI();
+
+  const meta = lastNetMeta;
+
+  if (meta.kind === 'peerjs') {
+    const attemptPeer = () => {
+      if (peerTransport) peerTransport.disconnect();
+      const pt = new PeerJSTransport();
+      peerTransport = pt;
+      pt.onStateChange((state, d) => {
+        if (state === 'connected') {
+          clearReconnectTimers();
+          activeModal = null;
+          const me = progress.getActiveP1();
+          if (meta.role === 'host') session.reattachHost(pt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
+          else session.reattachGuest(pt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
+          showToast('¡Compañero reconectado!');
+        } else if (state === 'disconnected' && session.getMode() !== 'menu' && !intentionalDisconnect) {
+          startReconnectWindow(d || 'Se perdió la conexión.');
+        }
+      });
+      if (meta.role === 'host') pt.host(0, meta.code);
+      else pt.join(meta.code);
+    };
+    attemptPeer();
+    if (meta.role === 'guest') {
+      reconnectRetryTimer = window.setInterval(attemptPeer, 2500);
+    }
+  } else {
+    const attemptNearby = () => {
+      if (nearbyTransport) nearbyTransport.disconnect();
+      const nt = new NearbyTransport();
+      nearbyTransport = nt;
+      nt.onEndpointsChange((eps) => {
+        if (meta.role === 'guest') {
+          const match = eps.find((e) => e.endpointName === meta.hostName) ?? eps[0];
+          if (match) void nt.connectTo(match.endpointId, progress.getActiveP1().name);
+        }
+      });
+      nt.onStateChange((state, d) => {
+        if (state === 'connected') {
+          clearReconnectTimers();
+          activeModal = null;
+          const me = progress.getActiveP1();
+          if (meta.role === 'host') session.reattachHost(nt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
+          else session.reattachGuest(nt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
+          showToast('¡Compañero reconectado!');
+        } else if (state === 'disconnected' && session.getMode() !== 'menu' && !intentionalDisconnect) {
+          startReconnectWindow(d || 'Se perdió la conexión cercana.');
+        }
+      });
+      if (meta.role === 'host') void nt.host(meta.hostName);
+      else void nt.discover();
+    };
+    attemptNearby();
+  }
+
+  reconnectTimer = window.setInterval(() => {
+    const left = Math.max(0, Math.ceil((reconnectDeadlineMs - Date.now()) / 1000));
+    if (left <= 0) {
+      stopActiveTransports();
+      activeModal = null;
+      session.returnToMenu(progress.getActiveP1().unlockedLevel);
+      menuScreen = 'options';
+      showToast('Se agotó el tiempo de reconexión (15 s).', 4000);
+      return;
+    }
+    if (activeModal?.type === 'reconnecting') {
+      activeModal = { ...activeModal, secondsLeft: left };
+      renderUI();
+    }
+  }, 1000);
+}
+
 function openOnlineHost(): void {
   stopActiveTransports();
+  intentionalDisconnect = false;
+  initialProgressSynced = false;
   const pt = new PeerJSTransport();
   peerTransport = pt;
   activeModal = { type: 'online-host', code: '----', status: 'Generando sala...', isError: false };
@@ -167,8 +303,9 @@ function openOnlineHost(): void {
     } else if (state === 'connected') {
       activeModal = null;
       const p1 = progress.getActiveP1();
-      remoteUnlockedLevel = 1;
-      session.startHost(pt, 1, { unlockedLevel: p1.unlockedLevel, playerName: p1.name });
+      remoteUnlockedLevel = p1.unlockedLevel;
+      lastNetMeta = { kind: 'peerjs', role: 'host', code: pt.getRoomCode() };
+      session.startHost(pt, p1.unlockedLevel, { unlockedLevel: p1.unlockedLevel, playerName: p1.name });
       showToast(`Jugador 2 conectado (sala ${pt.getRoomCode()})`);
     } else if (state === 'error') {
       activeModal = {
@@ -179,11 +316,7 @@ function openOnlineHost(): void {
       };
       renderUI();
     } else if (state === 'disconnected' && session.getMode() !== 'menu') {
-      showToast(detail || 'Se desconectó el Jugador 2.', 4000);
-      session.returnToMenu(progress.getActiveP1().unlockedLevel);
-      menuScreen = 'options';
-      stopActiveTransports();
-      renderUI();
+      startReconnectWindow(detail || 'Se desconectó el Jugador 2.');
     }
   });
 
@@ -202,6 +335,7 @@ function openOnlineJoin(): void {
 
 function connectOnlineJoin(rawCode: string): void {
   stopActiveTransports();
+  intentionalDisconnect = false;
   const pt = new PeerJSTransport();
   peerTransport = pt;
   activeModal = {
@@ -220,6 +354,7 @@ function connectOnlineJoin(rawCode: string): void {
     } else if (state === 'connected') {
       activeModal = null;
       const me = progress.getActiveP1();
+      lastNetMeta = { kind: 'peerjs', role: 'guest', code: pt.getRoomCode() };
       session.startGuest(pt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
       showToast(`Conectado a sala ${pt.getRoomCode()}`);
     } else if (state === 'error') {
@@ -231,11 +366,7 @@ function connectOnlineJoin(rawCode: string): void {
       };
       renderUI();
     } else if (state === 'disconnected' && session.getMode() !== 'menu') {
-      showToast(detail || 'El Anfitrión cerró la sala.', 4000);
-      session.returnToMenu(progress.getActiveP1().unlockedLevel);
-      menuScreen = 'options';
-      stopActiveTransports();
-      renderUI();
+      startReconnectWindow(detail || 'El Anfitrión cerró la sala.');
     }
   });
 
@@ -271,6 +402,8 @@ function openNearbyModal(): void {
 
 function startNearbyHost(hostName: string): void {
   stopActiveTransports();
+  intentionalDisconnect = false;
+  initialProgressSynced = false;
   const nt = new NearbyTransport();
   nearbyTransport = nt;
   const cleanName = hostName.trim() || progress.getActiveP1().name || 'Anfitrión';
@@ -296,8 +429,9 @@ function startNearbyHost(hostName: string): void {
     } else if (state === 'connected') {
       activeModal = null;
       const p1 = progress.getActiveP1();
-      remoteUnlockedLevel = 1;
-      session.startHost(nt, 1, { unlockedLevel: p1.unlockedLevel, playerName: p1.name });
+      remoteUnlockedLevel = p1.unlockedLevel;
+      lastNetMeta = { kind: 'nearby', role: 'host', hostName: cleanName };
+      session.startHost(nt, p1.unlockedLevel, { unlockedLevel: p1.unlockedLevel, playerName: p1.name });
       showToast(`Conectado sin cobertura con ${detail || 'Jugador 2'}`);
     } else if (state === 'error') {
       activeModal = {
@@ -310,11 +444,7 @@ function startNearbyHost(hostName: string): void {
       };
       renderUI();
     } else if (state === 'disconnected' && session.getMode() !== 'menu') {
-      showToast(detail || 'Conexión cercana perdida.', 4000);
-      session.returnToMenu(progress.getActiveP1().unlockedLevel);
-      menuScreen = 'options';
-      stopActiveTransports();
-      renderUI();
+      startReconnectWindow(detail || 'Conexión cercana perdida.');
     }
   });
 
@@ -323,6 +453,7 @@ function startNearbyHost(hostName: string): void {
 
 function startNearbyDiscover(): void {
   stopActiveTransports();
+  intentionalDisconnect = false;
   const nt = new NearbyTransport();
   nearbyTransport = nt;
   activeModal = {
@@ -352,6 +483,7 @@ function startNearbyDiscover(): void {
     if (state === 'connected') {
       activeModal = null;
       const me = progress.getActiveP1();
+      lastNetMeta = { kind: 'nearby', role: 'guest', hostName: detail || '' };
       session.startGuest(nt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
       showToast(`Conectado sin cobertura con ${detail || 'Anfitrión'}`);
     } else if (state === 'error') {
@@ -364,11 +496,7 @@ function startNearbyDiscover(): void {
         renderUI();
       }
     } else if (state === 'disconnected' && session.getMode() !== 'menu') {
-      showToast(detail || 'Conexión cercana perdida.', 4000);
-      session.returnToMenu(progress.getActiveP1().unlockedLevel);
-      menuScreen = 'options';
-      stopActiveTransports();
-      renderUI();
+      startReconnectWindow(detail || 'Conexión cercana perdida.');
     }
   });
 
@@ -450,7 +578,7 @@ function renderSplashScreen(): string {
         </div>
         <div>
           <h1 class="splash-title">${escapeHtml(APP_CONFIG.appName)}</h1>
-          <p class="splash-sub">200 niveles cooperativos · 5 temáticas llenas de trampas</p>
+          <p class="splash-sub">200 niveles cooperativos · 5 temáticas</p>
         </div>
         <button class="btn btn-primary splash-play-btn" data-action="enter-options">Jugar</button>
         <span class="version-badge">v${escapeHtml(updater.currentVersion)}</span>
@@ -462,6 +590,7 @@ function renderSplashScreen(): string {
 function renderOptionsScreen(): string {
   const p1 = progress.getActiveP1();
   const p2 = progress.getActiveP2();
+  const p2Id = progress.getActiveP2Id();
   const profiles = progress.getProfiles();
   const effectiveMax = Math.min(p1.unlockedLevel, p2.unlockedLevel);
 
@@ -484,7 +613,7 @@ function renderOptionsScreen(): string {
             </div>
             <div>
               <h1 class="game-title">Opciones de juego</h1>
-              <p class="game-subtitle">Nivel máximo compartido: <strong>${effectiveMax} / ${TOTAL_LEVELS}</strong></p>
+              <p class="game-subtitle">Progreso del dispositivo: <strong>Nivel ${p1.unlockedLevel} / ${TOTAL_LEVELS}</strong></p>
             </div>
           </div>
           <span class="version-badge">v${escapeHtml(updater.currentVersion)}</span>
@@ -492,14 +621,20 @@ function renderOptionsScreen(): string {
 
         <div class="profiles-bar">
           <label class="profile-slot">
-            <span class="profile-label p1">JUGADOR 1 (ROJO)</span>
+            <span class="profile-label p1">MI PERFIL (ESTE DISPOSITIVO)</span>
             <select class="profile-select" id="select-profile-p1">${optsFor(p1.id)}</select>
           </label>
           <label class="profile-slot">
-            <span class="profile-label p2">JUGADOR 2 (AZUL)</span>
-            <select class="profile-select" id="select-profile-p2">${optsFor(p2.id)}</select>
+            <span class="profile-label p2">J2 LOCAL (OPCIONAL)</span>
+            <select class="profile-select" id="select-profile-p2">
+              <option value="${SAME_PROFILE_ID}" ${p2Id === SAME_PROFILE_ID ? 'selected' : ''}>Mismo progreso (Nv. ${p1.unlockedLevel})</option>
+              ${optsFor(p2Id)}
+            </select>
           </label>
-          <button class="btn btn-secondary" data-action="open-new-profile" style="padding:7px 10px;font-size:12px;">+ Perfil</button>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-secondary" data-action="open-new-profile" style="padding:7px 9px;font-size:12px;">+ Perfil</button>
+            <button class="btn btn-secondary" data-action="open-backup" style="padding:7px 9px;font-size:12px;">Backup</button>
+          </div>
         </div>
 
         <div class="menu-grid">
@@ -524,8 +659,10 @@ function renderOptionsScreen(): string {
           <div class="controls-hint">
             <span><strong style="color:#ff8a92;">P1:</strong> <span class="key-chip">W A D</span> / <span class="key-chip">Espacio</span></span>
             <span><strong style="color:#7da7ff;">P2:</strong> <span class="key-chip">← ↑ →</span></span>
+            <span>Pings: <span class="key-chip">1</span> <span class="key-chip">2</span> <span class="key-chip">3</span></span>
           </div>
           <div style="display:flex;gap:6px;">
+            ${!isNativeAndroid ? `<button class="btn btn-ghost" data-action="open-editor">Editor PC</button>` : ''}
             <button class="btn btn-ghost" data-action="toggle-sound">${sfx.isEnabled() ? 'Sonido: ON' : 'Sonido: OFF'}</button>
             <button class="btn btn-ghost" data-action="back-splash">← Portada</button>
           </div>
@@ -541,7 +678,9 @@ function renderHud(): string {
       ? 'P1 HOST'
       : hudState.mode === 'guest'
         ? 'P2 INVITADO'
-        : 'LOCAL 2J';
+        : hudState.customLevel
+          ? 'EDITOR'
+          : 'LOCAL 2J';
   const roleClass = hudState.mode === 'guest' ? 'role-p2' : 'role-p1';
   const canAdvance = hudState.mode !== 'guest';
 
@@ -553,10 +692,16 @@ function renderHud(): string {
         <span class="hud-pill">${escapeHtml(hudState.levelName)}</span>
       </div>
       <div class="hud-group">
+        <div class="ping-bar">
+          <button class="ping-btn" data-action="send-ping" data-ping="1" title="¡Ven! (tecla 1)">📍</button>
+          <button class="ping-btn" data-action="send-ping" data-ping="2" title="¡Súbete! (tecla 2)">⬆</button>
+          <button class="ping-btn" data-action="send-ping" data-ping="3" title="¡Salta! (tecla 3)">⚡</button>
+        </div>
         <span class="hud-pill death">☠ ${hudState.deaths}</span>
         ${canAdvance ? `<button class="hud-btn" data-action="restart-level" title="Reiniciar">↺</button>` : ''}
       </div>
     </div>
+    ${hudState.remotePaused && !activeModal ? `<div class="remote-pause-pill">⏸ Compañero en pausa</div>` : ''}
     ${
       hudState.won
         ? `
@@ -565,9 +710,11 @@ function renderHud(): string {
         <p>${escapeHtml(hudState.levelName)} · Muertes: <strong>${hudState.deaths}</strong></p>
         <div class="row-actions" style="justify-content:center;">
           ${
-            canAdvance
-              ? `<button class="btn btn-primary" data-action="next-level">${hudState.hasNextLevel ? 'Siguiente nivel →' : 'Volver al Nivel 1'}</button>`
-              : `<span class="status-banner ok">Esperando al Anfitrión...</span>`
+            hudState.customLevel
+              ? `<button class="btn btn-primary" data-action="open-editor">Volver al Editor</button>`
+              : canAdvance
+                ? `<button class="btn btn-primary" data-action="next-level">${hudState.hasNextLevel ? 'Siguiente nivel →' : 'Volver al Nivel 1'}</button>`
+                : `<span class="status-banner ok">Esperando al Anfitrión...</span>`
           }
           <button class="btn btn-levels" data-action="open-levels-from-playing">Niveles</button>
         </div>
@@ -580,18 +727,29 @@ function renderHud(): string {
 
 function renderHamburgerModal(): string {
   const isGuest = hudState.mode === 'guest';
+  const sc = touch.getScale();
+  const isScale = (target: number) => Math.abs(sc - target) < 0.08;
   return `
     <div class="overlay-backdrop">
       <div class="modal-card">
         <h2>Menú de partida</h2>
-        <p class="modal-text">${escapeHtml(hudState.levelName)} · Progreso común desbloqueado hasta <strong>Nivel ${getEffectiveUnlocked()}</strong></p>
+        <p class="modal-text">${escapeHtml(hudState.levelName)} · Nivel común desbloqueado: <strong>${getEffectiveUnlocked()}</strong></p>
         <div class="hamburger-list">
           <button class="btn btn-primary" data-action="close-modal-resume">Reanudar</button>
           <button class="btn btn-levels" data-action="open-levels-from-playing">Niveles</button>
           <button class="btn btn-secondary" data-action="restart-level-resume" ${isGuest ? 'disabled' : ''}>Reiniciar nivel</button>
           <button class="btn btn-secondary" data-action="toggle-touch">Táctil: ${touch.isEnabled() ? 'ON' : 'OFF'}</button>
           <button class="btn btn-secondary" data-action="toggle-sound">Sonido: ${sfx.isEnabled() ? 'ON' : 'OFF'}</button>
-          <button class="btn btn-secondary" data-action="go-options">Opciones de juego</button>
+          <button class="btn btn-secondary" data-action="toggle-haptics">Vibración: ${haptics.isEnabled() ? 'ON' : 'OFF'}</button>
+          <div class="scale-row">
+            <span>Tamaño táctil</span>
+            <div class="scale-chips">
+              <button class="scale-chip ${isScale(0.85) ? 'active' : ''}" data-action="set-touch-scale" data-scale="0.85">Compacto</button>
+              <button class="scale-chip ${isScale(1.0) ? 'active' : ''}" data-action="set-touch-scale" data-scale="1">Normal</button>
+              <button class="scale-chip ${isScale(1.22) ? 'active' : ''}" data-action="set-touch-scale" data-scale="1.22">Grande</button>
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-full" data-action="go-options">Opciones de juego</button>
         </div>
       </div>
     </div>
@@ -600,7 +758,8 @@ function renderHamburgerModal(): string {
 
 function renderThemesModal(from: 'options' | 'playing'): string {
   const p1 = progress.getActiveP1();
-  const maxUnlocked = from === 'playing' ? getEffectiveUnlocked() : Math.min(p1.unlockedLevel, progress.getActiveP2().unlockedLevel);
+  const maxUnlocked =
+    from === 'playing' ? getEffectiveUnlocked() : Math.min(p1.unlockedLevel, progress.getActiveP2().unlockedLevel);
   const totalDone = progress.getTotalCompleted(p1);
 
   const cards = THEMES.map((theme) => {
@@ -634,7 +793,7 @@ function renderThemesModal(from: 'options' | 'playing'): string {
           <div>
             <h2>Niveles — Elige una temática</h2>
             <p class="modal-text">
-              ${escapeHtml(p1.name)}: ${totalDone}/${TOTAL_LEVELS} completados · Desbloqueado hasta <strong>Nivel ${maxUnlocked}</strong>
+              ${escapeHtml(p1.name)}: ${totalDone}/${TOTAL_LEVELS} completados · Común hasta <strong>Nivel ${maxUnlocked}</strong>
               ${hudState.mode === 'host' || hudState.mode === 'guest' ? ` (con ${escapeHtml(remotePlayerName)})` : ''}
             </p>
           </div>
@@ -661,7 +820,7 @@ function renderLevelsGridModal(themeId: ThemeId, from: 'options' | 'playing'): s
       const isFrontier = unlocked && !completed && lvl.id === maxUnlocked;
       const best = p1.bestDeaths[String(lvl.id)];
       const cls = !unlocked ? 'locked' : completed ? 'done' : isFrontier ? 'current' : '';
-      const sub = !unlocked ? '🔒' : completed ? `✓ ${best ?? 0}☠` : isFrontier ? 'SIGUIENTE' : '';
+      const sub = !unlocked ? '🔒' : completed ? `✓ ${best ?? 0}☠` : isFrontier ? 'ACTUAL' : '';
       return `
         <button
           class="level-box ${cls}"
@@ -683,11 +842,68 @@ function renderLevelsGridModal(themeId: ThemeId, from: 'options' | 'playing'): s
         <div class="title-row">
           <div>
             <h2>${theme.icon} ${escapeHtml(theme.name)} (${theme.startLevel}–${theme.endLevel})</h2>
-            <p class="modal-text">${escapeHtml(theme.shortDesc)}${isGuest ? ' · Solo el Anfitrión elige nivel.' : ''}</p>
+            <p class="modal-text">${isGuest ? 'Solo el Anfitrión selecciona nivel.' : 'Las cajitas bloqueadas se abren al superar el nivel anterior.'}</p>
           </div>
           <button class="btn btn-secondary" data-action="back-themes" data-from="${from}">← Temáticas</button>
         </div>
         <div class="levels-grid">${boxes}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderEditorModal(): string {
+  const tools: Array<{ id: EditorTool; label: string }> = [
+    { id: '#', label: 'Bloque #' },
+    { id: '.', label: 'Borrar .' },
+    { id: 'I', label: 'Hielo I' },
+    { id: 'J', label: 'Rebote J' },
+    { id: '^', label: 'Pincho ^' },
+    { id: 'v', label: 'Pincho v' },
+    { id: 'B', label: 'Botón B' },
+    { id: 'G', label: 'Meta G' },
+    { id: 'P1', label: 'Spawn P1' },
+    { id: 'P2', label: 'Spawn P2' },
+  ];
+  const cells: string[] = [];
+  for (let r = 0; r < GRID_ROWS; r++) {
+    for (let c = 0; c < GRID_COLS; c++) {
+      const isP1 = editorState.p1.col === c && editorState.p1.row === r;
+      const isP2 = editorState.p2.col === c && editorState.p2.row === r;
+      const ch = editorState.grid[r][c];
+      let cls = '';
+      let txt = '';
+      if (isP1) { cls = 'p1'; txt = '1'; }
+      else if (isP2) { cls = 'p2'; txt = '2'; }
+      else if (ch === '#') cls = 'solid';
+      else if (ch === 'I') { cls = 'ice'; txt = 'I'; }
+      else if (ch === 'J') { cls = 'bounce'; txt = 'J'; }
+      else if (ch === '^' || ch === 'v') { cls = 'spike'; txt = ch; }
+      else if (ch === 'B') { cls = 'btn'; txt = 'B'; }
+      else if (ch === 'G') { cls = 'goal'; txt = 'G'; }
+      cells.push(`<button class="editor-cell ${cls}" data-action="editor-paint" data-col="${c}" data-row="${r}">${txt}</button>`);
+    }
+  }
+  return `
+    <div class="overlay-backdrop">
+      <div class="editor-card">
+        <div class="title-row">
+          <h2>Editor visual de niveles (PC)</h2>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-primary" data-action="editor-play">Probar nivel</button>
+            <button class="btn btn-online" data-action="editor-copy-json">Copiar JSON</button>
+            <button class="btn btn-secondary" data-action="close-modal">Cerrar</button>
+          </div>
+        </div>
+        <div class="editor-tools">
+          ${tools
+            .map(
+              (t) =>
+                `<button class="scale-chip ${editorState.tool === t.id ? 'active' : ''}" data-action="editor-tool" data-tool="${t.id}">${t.label}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="editor-grid">${cells.join('')}</div>
       </div>
     </div>
   `;
@@ -699,6 +915,40 @@ function renderModal(): string {
   if (activeModal.type === 'hamburger') return renderHamburgerModal();
   if (activeModal.type === 'levels-themes') return renderThemesModal(activeModal.from);
   if (activeModal.type === 'levels-grid') return renderLevelsGridModal(activeModal.themeId, activeModal.from);
+  if (activeModal.type === 'editor') return renderEditorModal();
+
+  if (activeModal.type === 'reconnecting') {
+    return `
+      <div class="overlay-backdrop">
+        <div class="modal-card">
+          <h2>Reconectando con compañero... (${activeModal.secondsLeft} s)</h2>
+          <div class="status-banner warn">${escapeHtml(activeModal.detail)}</div>
+          <p class="modal-text">Se conserva el nivel actual (${hudState.levelId}) y las muertes (${hudState.deaths}).</p>
+          <div class="row-actions">
+            <button class="btn btn-secondary" data-action="go-options">Salir al menú</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (activeModal.type === 'backup') {
+    return `
+      <div class="overlay-backdrop">
+        <div class="modal-card">
+          <h2>Backup de progreso (JSON)</h2>
+          <p class="modal-text">Copia este JSON para guardarlo o pega un backup previo para restaurar todos tus perfiles.</p>
+          <textarea id="backup-json-area" class="backup-textarea">${escapeHtml(activeModal.json)}</textarea>
+          ${activeModal.status ? `<div class="status-banner ${activeModal.isError ? 'error' : 'ok'}">${escapeHtml(activeModal.status)}</div>` : ''}
+          <div class="row-actions">
+            <button class="btn btn-secondary" data-action="backup-copy">Copiar JSON</button>
+            <button class="btn btn-primary" data-action="backup-import">Importar JSON</button>
+            <button class="btn btn-secondary" data-action="close-modal">Cerrar</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   if (activeModal.type === 'new-profile') {
     return `
@@ -721,7 +971,7 @@ function renderModal(): string {
       <div class="overlay-backdrop">
         <div class="modal-card">
           <h2>Multijugador Online (PeerJS)</h2>
-          <p class="modal-text">Crea una sala para obtener un código corto de 4 letras o únete a la sala de tu compañero.</p>
+          <p class="modal-text">Al conectar, ambos teléfonos continúan desde el nivel más retrasado y guardan juntos el progreso.</p>
           <div class="row-split">
             <button class="btn btn-primary" data-action="online-host">Crear sala (Host)</button>
             <button class="btn btn-online" data-action="online-join">Unirse con código</button>
@@ -940,6 +1190,66 @@ uiRoot.addEventListener('click', (e) => {
       showToast(`Perfil creado: ${created.name}`);
       break;
     }
+    case 'open-backup':
+      activeModal = { type: 'backup', json: progress.exportBackupJson() };
+      renderUI();
+      break;
+    case 'backup-copy': {
+      const area = document.getElementById('backup-json-area') as HTMLTextAreaElement | null;
+      const txt = area?.value ?? progress.exportBackupJson();
+      void navigator.clipboard?.writeText(txt).then(
+        () => showToast('Backup JSON copiado al portapapeles'),
+        () => showToast('Selecciona y copia el texto manualmente')
+      );
+      break;
+    }
+    case 'backup-import': {
+      const area = document.getElementById('backup-json-area') as HTMLTextAreaElement | null;
+      const res = progress.importBackupJson(area?.value ?? '');
+      activeModal = {
+        type: 'backup',
+        json: progress.exportBackupJson(),
+        status: res.message,
+        isError: !res.ok,
+      };
+      renderUI();
+      break;
+    }
+    case 'open-editor':
+      session.setPaused(true, false);
+      activeModal = { type: 'editor' };
+      renderUI();
+      break;
+    case 'editor-tool': {
+      editorState.tool = (target.dataset.tool as EditorTool) || '#';
+      renderUI();
+      break;
+    }
+    case 'editor-paint': {
+      const col = Number.parseInt(target.dataset.col ?? '0', 10);
+      const row = Number.parseInt(target.dataset.row ?? '0', 10);
+      applyEditorTool(editorState, col, row);
+      renderUI();
+      break;
+    }
+    case 'editor-play':
+      activeModal = null;
+      session.startCustomLevel(editorStateToLevel(editorState));
+      break;
+    case 'editor-copy-json': {
+      const json = JSON.stringify(editorStateToLevel(editorState), null, 2);
+      void navigator.clipboard?.writeText(json).then(
+        () => showToast('Nivel JSON copiado al portapapeles'),
+        () => showToast('No se pudo acceder al portapapeles')
+      );
+      break;
+    }
+    case 'send-ping': {
+      const pNum = Number.parseInt(target.dataset.ping ?? '1', 10);
+      const kind: PingKind = pNum === 2 ? 2 : pNum === 3 ? 3 : 1;
+      session.sendPing(kind);
+      break;
+    }
     case 'play-local': {
       stopActiveTransports();
       activeModal = null;
@@ -999,6 +1309,15 @@ uiRoot.addEventListener('click', (e) => {
         session.startLocal(levelId);
       } else {
         session.selectLevel(levelId);
+      }
+      break;
+    }
+    case 'set-touch-scale': {
+      const val = Number.parseFloat(target.dataset.scale ?? '1');
+      if (Number.isFinite(val)) {
+        touch.setScale(val);
+        haptics.light();
+        renderUI();
       }
       break;
     }
@@ -1086,6 +1405,11 @@ uiRoot.addEventListener('click', (e) => {
       sfx.setEnabled(!sfx.isEnabled());
       renderUI();
       break;
+    case 'toggle-haptics':
+      haptics.setEnabled(!haptics.isEnabled());
+      if (haptics.isEnabled()) haptics.light();
+      renderUI();
+      break;
   }
 });
 
@@ -1101,15 +1425,23 @@ uiRoot.addEventListener('change', (e) => {
   }
 });
 
-uiRoot.addEventListener('keydown', (e) => {
+window.addEventListener('keydown', (e) => {
   const target = e.target as HTMLElement | null;
-  if (e.key === 'Enter' && target?.id === 'online-code-input') {
-    connectOnlineJoin((target as HTMLInputElement).value);
-  } else if (e.key === 'Enter' && target?.id === 'new-profile-input') {
-    const created = progress.createProfile((target as HTMLInputElement).value);
-    progress.setActiveP1(created.id);
-    activeModal = null;
-    showToast(`Perfil creado: ${created.name}`);
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+    if (e.key === 'Enter' && target.id === 'online-code-input') {
+      connectOnlineJoin((target as HTMLInputElement).value);
+    } else if (e.key === 'Enter' && target.id === 'new-profile-input') {
+      const created = progress.createProfile((target as HTMLInputElement).value);
+      progress.setActiveP1(created.id);
+      activeModal = null;
+      showToast(`Perfil creado: ${created.name}`);
+    }
+    return;
+  }
+  if (hudState.mode !== 'menu' && !activeModal) {
+    if (e.key === '1') session.sendPing(1);
+    else if (e.key === '2') session.sendPing(2);
+    else if (e.key === '3') session.sendPing(3);
   }
 });
 
@@ -1123,6 +1455,10 @@ handleResize();
 keyboard.attach();
 touch.attach();
 session.returnToMenu(progress.getActiveP1().unlockedLevel);
+if (new URLSearchParams(window.location.search).get('editor') === '1') {
+  menuScreen = 'options';
+  activeModal = { type: 'editor' };
+}
 renderUI();
 session.startLoop();
 
