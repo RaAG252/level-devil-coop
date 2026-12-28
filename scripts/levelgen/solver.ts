@@ -1,0 +1,537 @@
+/**
+ * Resolutor de niveles: busca, con la física real de PhysicsSim, una secuencia de
+ * inputs con la que los dos jugadores terminan el nivel. El plan de cada nivel solo
+ * orienta la búsqueda; lo que demuestra que el nivel se puede terminar es que la
+ * grabación resultante, reproducida desde cero, acaba en victoria.
+ */
+import { FIXED_DT, PhysicsSim, type PlayerState } from '../../src/engine/PhysicsSim.ts';
+import {
+  GRID_COLS,
+  GRID_ROWS,
+  TILE_SIZE,
+  getMovingEntityBounds,
+  isSolidChar,
+  type LevelDefinition,
+} from '../../src/levels/LevelSchema.ts';
+import type { InputState } from '../../src/input/InputTypes.ts';
+
+/** Destino en celdas: el jugador `who` debe quedar apoyado dentro del rectángulo. */
+export interface PlanStep {
+  who: 0 | 1;
+  col: number;
+  row: number;
+  w: number;
+  h: number;
+}
+
+/** Un byte por tick: bits 0-2 = P1 (izq, der, salto); bits 3-5 = P2. */
+export type Recording = number[];
+
+const DECISION_TICKS = 5;
+const ACTIONS = [2, 1, 0, 6, 5, 4]; // der, izq, quieto, y las tres con salto
+const PX_PER_TICK = 195 / 60;
+
+const INPUTS: InputState[] = Array.from({ length: 8 }, (_, b) => ({
+  left: (b & 1) !== 0,
+  right: (b & 2) !== 0,
+  jump: (b & 4) !== 0,
+}));
+
+export function inputsFromByte(b: number): [InputState, InputState] {
+  return [INPUTS[b & 7], INPUTS[(b >> 3) & 7]];
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type AnySim = any;
+
+interface Snap {
+  p0: PlayerState;
+  p1: PlayerState;
+  mask: number;
+  derived: unknown;
+  phase: string;
+  deaths: number;
+  bp: Record<string, boolean>;
+  bwp: Record<string, boolean>;
+  tick: number;
+  rt: number;
+  jc: number;
+  jt: number[];
+  pd: Record<number, number>;
+}
+
+export function save(sim: PhysicsSim): Snap {
+  const s = sim as AnySim;
+  return {
+    p0: { ...sim.players[0] },
+    p1: { ...sim.players[1] },
+    mask: sim.trapBitmask,
+    derived: sim.derived,
+    phase: sim.phase,
+    deaths: sim.deaths,
+    bp: { ...sim.buttonPressed },
+    bwp: { ...sim.buttonWasPressed },
+    tick: sim.currentTick,
+    rt: s.respawnTimer,
+    jc: s.jumpCount,
+    jt: s.jumpTicks.slice(),
+    pd: { ...s.pendingDelays },
+  };
+}
+
+export function restore(sim: PhysicsSim, st: Snap): void {
+  const s = sim as AnySim;
+  sim.players = [{ ...st.p0 }, { ...st.p1 }];
+  sim.trapBitmask = st.mask;
+  s.derived = st.derived;
+  s.phase = st.phase;
+  sim.deaths = st.deaths;
+  sim.buttonPressed = { ...st.bp };
+  sim.buttonWasPressed = { ...st.bwp };
+  sim.currentTick = st.tick;
+  s.respawnTimer = st.rt;
+  s.jumpCount = st.jc;
+  s.jumpTicks = st.jt.slice();
+  s.pendingDelays = { ...st.pd };
+}
+
+/** El compañero que espera se queda en su sitio, compensando viento, hielo y controles espejo. */
+export function holdByte(sim: PhysicsSim, who: 0 | 1, anchorX: number): number {
+  const p = sim.players[who];
+  const drift = p.x + p.vx * 0.05 - anchorX;
+  if (Math.abs(drift) < 4) return 0;
+  const wantLeft = drift > 0;
+  return wantLeft !== sim.derived.controlsInverted ? 1 : 2;
+}
+
+/** Margen de seguridad: la ruta no puede pasar rozando pinchos o sierras. */
+function tooClose(sim: PhysicsSim, p: PlayerState, margin: number): boolean {
+  const s = sim as AnySim;
+  const g = sim.derived.gravityInverted;
+  const box = { x: p.x - margin, y: p.y - (g ? 0 : margin), w: p.w + margin * 2, h: p.h + margin };
+  if (s.touchesSpike(box)) return true;
+  for (const ent of sim.level.movingEntities ?? []) {
+    if (ent.kind !== 'saw') continue;
+    if (ent.triggerBit !== undefined && (sim.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
+    const b = getMovingEntityBounds(ent, sim.currentTick);
+    const d = Math.hypot(p.x + p.w / 2 - b.x - b.w / 2, p.y + p.h / 2 - b.y - b.h / 2);
+    if (d < Math.min(b.w, b.h) * 0.42 + 9 + margin + 1) return true;
+  }
+  return false;
+}
+
+/** Distancia por celdas hasta el destino (atravesar un sólido es caro, no imposible: puede abrirse). */
+function distanceField(tiles: string[][], cells: Array<[number, number]>): Float64Array {
+  const n = GRID_COLS * GRID_ROWS;
+  const dist = new Float64Array(n).fill(1e9);
+  const buckets: number[][] = [];
+  const push = (i: number, d: number) => {
+    const k = Math.round(d * 5);
+    (buckets[k] ??= []).push(i);
+  };
+  for (const [c, r] of cells) {
+    if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
+    dist[r * GRID_COLS + c] = 0;
+    push(r * GRID_COLS + c, 0);
+  }
+  for (let k = 0; k < buckets.length; k++) {
+    const b = buckets[k];
+    if (!b) continue;
+    for (let q = 0; q < b.length; q++) {
+      const i = b[q];
+      if (Math.round(dist[i] * 5) !== k) continue;
+      const c = i % GRID_COLS;
+      const r = (i - c) / GRID_COLS;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nc = c + dc;
+          const nr = r + dr;
+          if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= GRID_ROWS) continue;
+          if (dr !== 0 && dc !== 0 && (isSolidChar(tiles[r][nc]) || isSolidChar(tiles[nr][c]))) continue;
+          const step = (dr !== 0 && dc !== 0 ? 1.4 : 1) * (isSolidChar(tiles[nr][nc]) ? 7 : 1);
+          const nd = dist[i] + step;
+          const ni = nr * GRID_COLS + nc;
+          if (nd < dist[ni] - 1e-9) {
+            dist[ni] = nd;
+            push(ni, nd);
+          }
+        }
+      }
+    }
+  }
+  return dist;
+}
+
+interface Node {
+  snap: Snap;
+  parent: Node | null;
+  bytes: number[];
+  g: number;
+  f: number;
+}
+
+class Heap {
+  private a: Node[] = [];
+  get size(): number {
+    return this.a.length;
+  }
+  push(n: Node): void {
+    const a = this.a;
+    let i = a.length;
+    a.push(n);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p].f <= n.f) break;
+      a[i] = a[p];
+      i = p;
+    }
+    a[i] = n;
+  }
+  pop(): Node {
+    const a = this.a;
+    const top = a[0];
+    const last = a.pop()!;
+    if (a.length > 0) {
+      let i = 0;
+      for (;;) {
+        let c = i * 2 + 1;
+        if (c >= a.length) break;
+        if (c + 1 < a.length && a[c + 1].f < a[c].f) c++;
+        if (a[c].f >= last.f) break;
+        a[i] = a[c];
+        i = c;
+      }
+      a[i] = last;
+    }
+    return top;
+  }
+}
+
+export interface SearchOptions {
+  maxNodes?: number;
+  margin?: number;
+}
+
+/**
+ * Lleva a `who` hasta el destino (o hasta la puerta si `step` es null) mientras el otro espera.
+ * Deja `sim` en el estado final y devuelve los inputs, o null si no encuentra ruta.
+ */
+export function searchStep(
+  sim: PhysicsSim,
+  who: 0 | 1,
+  step: PlanStep | null,
+  opts: SearchOptions = {}
+): Recording | null {
+  const maxNodes = opts.maxNodes ?? 25000;
+  const margin = opts.margin ?? 3;
+  const other = (1 - who) as 0 | 1;
+  const shift = who === 0 ? 0 : 3;
+  const oshift = 3 - shift;
+  const dynamic = (sim.level.movingEntities?.length ?? 0) + (sim.level.lasers?.length ?? 0) > 0;
+  const fields = new Map<string, Float64Array>();
+  const anchor0 = sim.players[other].x;
+
+  const field = (): Float64Array => {
+    const g = sim.derived.goal;
+    const key = `${sim.trapBitmask}`;
+    let f = fields.get(key);
+    if (!f) {
+      const cells: Array<[number, number]> = [];
+      if (step) {
+        for (let r = step.row; r < step.row + step.h; r++)
+          for (let c = step.col; c < step.col + step.w; c++) cells.push([c, r]);
+      } else {
+        cells.push([g.col, g.row]);
+      }
+      f = distanceField(sim.derived.tiles, cells);
+      fields.set(key, f);
+    }
+    return f;
+  };
+  const heuristic = (): number => {
+    const p = sim.players[who];
+    const c = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((p.x + p.w / 2) / TILE_SIZE)));
+    const r = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((p.y + p.h / 2) / TILE_SIZE)));
+    return (field()[r * GRID_COLS + c] * TILE_SIZE) / PX_PER_TICK;
+  };
+  const reached = (): boolean => {
+    if (sim.phase === 'won') return true;
+    if (sim.phase !== 'playing') return false;
+    const p = sim.players[who];
+    if (!p.grounded) return false;
+    if (!step) return p.inGoal;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    return (
+      cx > step.col * TILE_SIZE + 6 &&
+      cx < (step.col + step.w) * TILE_SIZE - 6 &&
+      cy > step.row * TILE_SIZE &&
+      cy < (step.row + step.h) * TILE_SIZE
+    );
+  };
+  /** Al llegar, el sitio debe ser seguro: 40 ticks quietos sin que muera nadie. */
+  const settles = (): boolean => {
+    if (sim.phase === 'won') return true;
+    const st = save(sim);
+    const ax = sim.players[who].x;
+    const ox = sim.players[other].x;
+    let ok = true;
+    for (let i = 0; i < 40 && ok; i++) {
+      const b = (holdByte(sim, who, ax) << shift) | (holdByte(sim, other, ox) << oshift);
+      const [a, c] = inputsFromByte(b);
+      sim.step(a, c, FIXED_DT);
+      if ((sim.phase as string) === 'respawning') ok = false;
+    }
+    restore(sim, st);
+    return ok;
+  };
+  const keyOf = (): string => {
+    const p = sim.players[who];
+    const pend = (sim as AnySim).pendingDelays as Record<number, number>;
+    let pk = '';
+    for (const k in pend) pk += `${k}:${pend[k] >> 3};`;
+    return `${Math.round(p.x / 6)},${Math.round(p.y / 6)},${Math.round(p.vy / 90)},${
+      p.onIce ? Math.round(p.vx / 50) : ''
+    },${p.grounded ? 1 : 0}${p.coyoteTimer > 0 ? 1 : 0}${p.prevJump ? 1 : 0},${sim.trapBitmask},${pk},${
+      dynamic ? sim.currentTick >> 3 : ''
+    }`;
+  };
+
+  const start: Node = { snap: save(sim), parent: null, bytes: [], g: 0, f: 0 };
+  const finish = (n: Node): Recording => {
+    const parts: number[][] = [];
+    for (let k: Node | null = n; k; k = k.parent) parts.push(k.bytes);
+    parts.reverse();
+    return parts.flat();
+  };
+  if (reached() && settles()) return [];
+
+  const seen = new Set<string>([keyOf()]);
+  const heap = new Heap();
+  heap.push(start);
+  let expanded = 0;
+  while (heap.size > 0 && expanded < maxNodes) {
+    const node = heap.pop();
+    expanded++;
+    for (const act of ACTIONS) {
+      restore(sim, node.snap);
+      let anchor = anchor0;
+      const bytes: number[] = [];
+      let dead = false;
+      let done = false;
+      for (let t = 0; t < DECISION_TICKS; t++) {
+        const ox = sim.players[other].x;
+        if (Math.abs(ox - anchor) > 60) anchor = ox; // intercambio o plataforma
+        const b = (act << shift) | (holdByte(sim, other, anchor) << oshift);
+        const [a, c] = inputsFromByte(b);
+        sim.step(a, c, FIXED_DT);
+        bytes.push(b);
+        if (sim.phase === 'won') {
+          done = true;
+          break;
+        }
+        if (sim.phase !== 'playing' || tooClose(sim, sim.players[who], margin)) {
+          dead = true;
+          break;
+        }
+      }
+      if (dead) continue;
+      const key = keyOf();
+      if (!done && seen.has(key)) continue;
+      seen.add(key);
+      // Un pequeño coste por saltar da rutas naturales: andar cuando se puede andar.
+      const g = node.g + bytes.length + (act >= 4 ? 2 : 0);
+      const child: Node = { snap: save(sim), parent: node, bytes, g, f: g + 1.6 * heuristic() };
+      if (done || (reached() && settles())) {
+        restore(sim, child.snap);
+        return finish(child);
+      }
+      heap.push(child);
+    }
+  }
+  restore(sim, start.snap);
+  return null;
+}
+
+/** Después del plan, cada jugador va a la puerta; si la puerta se mueve, la siguen. */
+export function searchFinish(sim: PhysicsSim, first: 0 | 1, opts?: SearchOptions): Recording | null {
+  const rec: Recording = [];
+  for (let round = 0; round < 10 && sim.phase === 'playing'; round++) {
+    const who = (round % 2 === 0 ? first : 1 - first) as 0 | 1;
+    if (sim.players[who].inGoal && sim.phase === 'playing') continue;
+    const r = searchStep(sim, who, null, opts);
+    if (!r) return null;
+    rec.push(...r);
+  }
+  return sim.phase === 'won' ? rec : null;
+}
+
+export function solve(
+  level: LevelDefinition,
+  plan: PlanStep[],
+  swapRoles = false,
+  opts?: SearchOptions
+): { recording: Recording } | { failedAt: number } {
+  const sim = new PhysicsSim(level);
+  const rec: Recording = [];
+  for (let i = 0; i < 20; i++) {
+    sim.step(INPUTS[0], INPUTS[0], FIXED_DT);
+    rec.push(0);
+  }
+  if (sim.phase !== 'playing') return { failedAt: -1 };
+  for (let i = 0; i < plan.length && sim.phase === 'playing'; i++) {
+    const who = (swapRoles ? 1 - plan[i].who : plan[i].who) as 0 | 1;
+    const r = searchStep(sim, who, plan[i], opts);
+    if (!r) return { failedAt: i };
+    rec.push(...r);
+  }
+  const fin = searchFinish(sim, swapRoles ? 1 : 0, opts);
+  if (!fin) return { failedAt: plan.length };
+  rec.push(...fin);
+  return replayWins(level, rec) ? { recording: rec } : { failedAt: plan.length + 1 };
+}
+
+/** Prueba independiente: reproduce la grabación desde el inicio y exige victoria sin muertes. */
+export function replayWins(level: LevelDefinition, rec: Recording): boolean {
+  const sim = new PhysicsSim(level);
+  for (const b of rec) {
+    const [a, c] = inputsFromByte(b);
+    sim.step(a, c, FIXED_DT);
+    if (sim.deaths > 0) return false;
+    if (sim.phase === 'won') return true;
+  }
+  return false;
+}
+
+/** Tramos separados por comas: dos dígitos octales (P2 y P1) y la duración en ticks en base 36. */
+export function encodeRecording(rec: Recording): string {
+  const out: string[] = [];
+  for (let i = 0; i < rec.length; ) {
+    let j = i;
+    while (j < rec.length && rec[j] === rec[i]) j++;
+    out.push(`${rec[i].toString(8).padStart(2, '0')}${(j - i).toString(36)}`);
+    i = j;
+  }
+  return out.join(',');
+}
+
+export function decodeRecording(s: string): Recording {
+  const out: Recording = [];
+  for (const tok of s.split(',')) {
+    const v = Number.parseInt(tok.slice(0, 2), 8);
+    const n = Number.parseInt(tok.slice(2), 36);
+    for (let i = 0; i < n; i++) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * Riesgo de ejecución: en puntos repartidos de la ruta se adelantan o retrasan los inputs
+ * unos ticks (como haría una persona) y se cuenta cuántas veces acaba en muerte.
+ * Devuelve las muertes esperadas en una pasada completa.
+ */
+export function executionRisk(level: LevelDefinition, rec: Recording): number {
+  const sim = new PhysicsSim(level);
+  const every = 20;
+  const horizon = 50;
+  const shifts = [-8, -5, -3, 3, 5, 8];
+  let total = 0;
+  for (let t = 0; t < rec.length; t++) {
+    if (t % every === 0 && t >= 20) {
+      const st = save(sim);
+      let deaths = 0;
+      for (const sh of shifts) {
+        restore(sim, st);
+        for (let k = 0; k < horizon && sim.phase === 'playing'; k++) {
+          const src = Math.max(t, Math.min(rec.length - 1, t + k - sh));
+          const [a, c] = inputsFromByte(rec[src]);
+          sim.step(a, c, FIXED_DT);
+        }
+        if ((sim.phase as string) === 'respawning') deaths++;
+      }
+      restore(sim, st);
+      total += (deaths / shifts.length) * (every / horizon);
+    }
+    const [a, c] = inputsFromByte(rec[t]);
+    sim.step(a, c, FIXED_DT);
+    if (sim.phase !== 'playing') break;
+  }
+  return total;
+}
+
+/**
+ * Sorpresas: simula a una pareja que solo conoce las trampas que ya ha visto saltar.
+ * Planea con el mapa que cree cierto, juega en el nivel real y, cada vez que muere, aprende.
+ * Devuelve cuántas muertes le cuesta descubrir el nivel (o null si se atasca).
+ */
+export function surpriseDeaths(level: LevelDefinition, plan: PlanStep[]): number | null {
+  const known = new Set<number>();
+  const believed = (): LevelDefinition => ({
+    ...level,
+    triggers: level.triggers.map((tr, i) => {
+      const benign =
+        tr.condition.type === 'onButtonPress' ||
+        tr.condition.type === 'onButtonRelease' ||
+        tr.action.type === 'moveGoal' ||
+        known.has(i);
+      return benign ? tr : { ...tr, action: { type: 'removeTiles' as const, tiles: [] } };
+    }),
+    movingEntities: (level.movingEntities ?? []).filter(
+      (e) => e.triggerBit === undefined || known.has(e.triggerBit)
+    ),
+  });
+  const real = new PhysicsSim(level);
+  for (let i = 0; i < 20; i++) real.step(INPUTS[0], INPUTS[0], FIXED_DT);
+  let deaths = 0;
+  const steps: Array<PlanStep | null> = [...plan, null, null, null, null, null, null];
+  let finisher = 0;
+  for (const step of steps) {
+    if (real.phase !== 'playing') break;
+    const who = step ? step.who : ((finisher++ % 2) as 0 | 1);
+    if (!step && real.players[who].inGoal) continue;
+    const checkpoint = save(real);
+    let ok = false;
+    for (let attempt = 0; attempt < 12 && !ok; attempt++) {
+      const mind = new PhysicsSim(believed());
+      const st = save(real);
+      restore(mind, st);
+      const r = searchStep(mind, who, step, { maxNodes: 5000 });
+      // Si en el mapa imaginado no hay ruta, juega con el real (ya ha visto el problema).
+      const route = r ?? searchStep(real, who, step);
+      if (!route) return null;
+      restore(real, st);
+      for (const b of route) {
+        const [a, c] = inputsFromByte(b);
+        real.step(a, c, FIXED_DT);
+        if (real.phase !== 'playing') break;
+      }
+      let learned = false;
+      const maskDead = real.trapBitmask;
+      for (let i = 0; i < level.triggers.length; i++) {
+        if ((maskDead & (1 << i)) !== 0 && !known.has(i)) {
+          known.add(i);
+          learned = true;
+        }
+      }
+      const phase = real.phase as string;
+      if (phase === 'won') {
+        ok = true;
+      } else if (phase === 'respawning') {
+        deaths++;
+        restore(real, checkpoint);
+        if (!learned) level.triggers.forEach((_, i) => known.add(i));
+      } else {
+        const p = real.players[who];
+        const cx = (p.x + p.w / 2) / TILE_SIZE;
+        const cy = (p.y + p.h / 2) / TILE_SIZE;
+        ok = step
+          ? cx > step.col && cx < step.col + step.w && cy > step.row && cy < step.row + step.h
+          : p.inGoal;
+        if (!ok && !learned) level.triggers.forEach((_, i) => known.add(i));
+      }
+    }
+    if (!ok) return null;
+  }
+  return deaths;
+}

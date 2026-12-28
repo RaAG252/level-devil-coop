@@ -26,6 +26,8 @@ import {
   parseMessage,
 } from '../src/net/GameTransport.ts';
 import { ProgressStore } from '../src/storage/ProgressStore.ts';
+import { decodeRecording, replayWins } from './levelgen/solver.ts';
+import { MIN_DIFFERENT_TILES, tileDistance, trapSignature } from './levelgen/similarity.ts';
 import { compareSemVer, isNewerVersion } from '../src/updater/SemVer.ts';
 
 function loadBundle(file: string): LevelDefinition[] {
@@ -71,6 +73,57 @@ for (let i = 0; i < allLevels.length; i++) {
   }
 }
 console.log('✓ 200 niveles válidos, seguros en spawn (30 ticks) y cero spoilers tras tutorial 1–3');
+
+// 1b. Todos los niveles se pueden terminar: se reproduce una partida ganadora con la física real.
+// Si cambias un nivel o la física, regenera las soluciones con `npm run generate-levels`.
+interface SolutionEntry {
+  id: number;
+  layout: string;
+  difficulty: number;
+  seconds: number;
+  solutions: string[];
+}
+const solutionList = JSON.parse(readFileSync(resolve(process.cwd(), 'scripts/level-solutions.json'), 'utf-8')) as SolutionEntry[];
+const solutionById = new Map(solutionList.map((s) => [s.id, s]));
+let bothRoles = 0;
+for (const lvl of allLevels) {
+  const entry = solutionById.get(lvl.id);
+  assert.ok(entry && entry.solutions.length > 0, `Nivel ${lvl.id} no tiene partida ganadora grabada.`);
+  entry.solutions.forEach((sol, i) => {
+    assert.ok(replayWins(lvl, decodeRecording(sol)), `Nivel ${lvl.id} (${lvl.name}): la solución ${i + 1} ya no lo termina.`);
+  });
+  if (entry.solutions.length === 2) bothRoles++;
+  else assert.equal(entry.layout, 'caminos-separados', `Nivel ${lvl.id}: falta la solución con los papeles cambiados.`);
+}
+console.log(`✓ 200 niveles superables sin morir (${bothRoles} también con los papeles de P1 y P2 cambiados)`);
+
+// 1c. Todos distintos: ni mapas repetidos, ni espejos, ni casi copias, ni la misma serie de trampas.
+let closest = Infinity;
+const signatures = new Map<string, number>();
+for (let i = 0; i < allLevels.length; i++) {
+  if (i >= 3) {
+    const sig = trapSignature(allLevels[i]);
+    assert.equal(signatures.get(sig), undefined, `Niveles ${signatures.get(sig)} y ${i + 1} tienen las mismas trampas.`);
+    signatures.set(sig, i + 1);
+  }
+  for (let j = 0; j < i; j++) {
+    const d = tileDistance(allLevels[i].grid, allLevels[j].grid);
+    assert.ok(d >= MIN_DIFFERENT_TILES || i < 3, `Niveles ${j + 1} y ${i + 1} se parecen demasiado (${d} celdas distintas).`);
+    closest = Math.min(closest, d);
+  }
+}
+assert.equal(new Set(allLevels.map((l) => l.name.replace(/^\d+\. /, ''))).size, 200, 'Hay nombres repetidos.');
+console.log(`✓ 200 niveles distintos (la pareja más parecida difiere en ${closest} celdas, contando espejos)`);
+
+// 1d. La dificultad sube: media por bloques de 20 niveles, siempre mayor que dos bloques antes.
+const blocks = Array.from({ length: 10 }, (_, b) => {
+  const own = solutionList.filter((s) => s.id > b * 20 && s.id <= (b + 1) * 20);
+  return own.reduce((sum, s) => sum + s.difficulty, 0) / own.length;
+});
+for (let b = 2; b < blocks.length; b++) {
+  assert.ok(blocks[b] > blocks[b - 2], `La dificultad no sube en el bloque ${b + 1}: ${blocks.map((x) => x.toFixed(1)).join(' ')}`);
+}
+console.log(`✓ Dificultad creciente por bloques de 20: ${blocks.map((x) => x.toFixed(1)).join(' → ')}`);
 
 // 2. Verificar salto cooperativo sobre cabeza del compañero
 const coopTestLevel: LevelDefinition = {
