@@ -20,7 +20,8 @@ El repositorio público de auto-actualización configurado en `src/config.ts` es
 ```bash
 npm install
 npm run dev
-npm run verify   # Valida niveles JSON, física, protocolo y SemVer
+npm run verify   # Valida niveles (superables, distintos, dificultad creciente), física, protocolo y SemVer
+npm run generate-levels   # Regenera los 200 niveles y sus soluciones (tarda varios minutos)
 npm run build    # Comprueba TypeScript estricto y genera dist/
 ```
 
@@ -67,7 +68,7 @@ En GitHub → **Settings → Secrets and variables → Actions**, añade estos 4
 
 ## 4. Publicar una nueva versión (OTA automático)
 
-1. Actualiza la versión y añade nuevos niveles JSON en `src/levels/` (registrándolos en `src/levels/index.ts`).
+1. Actualiza la versión y, si cambias niveles, edita `scripts/levelgen/` y ejecuta `npm run generate-levels`.
 2. Crea y sube un tag SemVer:
 ```bash
 git add -A

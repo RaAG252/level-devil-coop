@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "generate-levels": "node --experimental-strip-types scripts/generate-levels.ts",
     "verify": "node --experimental-strip-types scripts/verify-engine.ts"
   },
   "dependencies": {
