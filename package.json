@@ -1,6 +1,6 @@
 {
   "name": "level-devil-coop",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "generate-levels": "node --experimental-strip-types scripts/generate-levels.ts",
-    "verify": "node --experimental-strip-types scripts/verify-engine.ts"
+    "verify": "node --experimental-strip-types scripts/verify-engine.ts && node --experimental-strip-types scripts/verify-net.ts"
   },
   "dependencies": {
     "@capacitor/core": "^6.2.0",

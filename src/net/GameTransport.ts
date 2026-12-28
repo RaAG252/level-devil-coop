@@ -1,14 +1,37 @@
-import type { InputState } from '../input/InputTypes.ts';
+import type { GamePhase, PlayerNetState, SimNetState } from '../engine/PhysicsSim.ts';
+import { inputFromBits, inputToBits, type InputState } from '../input/InputTypes.ts';
 
 export type TransportState = 'idle' | 'hosting' | 'connecting' | 'connected' | 'disconnected' | 'error';
 
 export type PingKind = 1 | 2 | 3;
 
+/** Parte del snapshot que no existía en la v1.3.0: con ella el Invitado puede continuar la simulación. */
+export interface SnapshotDetail {
+  /** Número de snapshot, siempre creciente: descarta los que llegan tarde o repetidos. */
+  serial: number;
+  /** Cambia en cada reinicio o cambio de nivel. */
+  run: number;
+  levelId: number;
+  /** Último tick de input del Invitado que el Host ya aplicó (-1 si ninguno). */
+  ackSeq: number;
+  p1Input: InputState;
+  state: SimNetState;
+}
+
 export type NetMessage =
-  | { kind: 'input'; input: InputState }
-  | { kind: 'snapshot'; p1x: number; p1y: number; p2x: number; p2y: number; trapBitmask: number; tick: number }
+  | { kind: 'input'; input: InputState; history?: { firstSeq: number; bits: number[] } }
+  | {
+      kind: 'snapshot';
+      p1x: number;
+      p1y: number;
+      p2x: number;
+      p2y: number;
+      trapBitmask: number;
+      tick: number;
+      detail?: SnapshotDetail;
+    }
   | { kind: 'event'; event: 'LVL'; levelId: number }
-  | { kind: 'event'; event: 'DIE'; deaths: number }
+  | { kind: 'event'; event: 'DIE'; deaths: number; who?: { playerId: 0 | 1; x: number; y: number } }
   | { kind: 'event'; event: 'WIN' }
   | { kind: 'event'; event: 'RST' }
   | { kind: 'event'; event: 'PRG'; unlockedLevel: number; playerName: string }
@@ -18,7 +41,13 @@ export type NetMessage =
 
 export interface GameTransport {
   readonly kind: 'peerjs' | 'nearby';
+  /** Entrega garantizada y en orden: eventos de partida. */
   send(message: string): void;
+  /**
+   * Entrega inmediata, que puede perderse o desordenarse: inputs y snapshots. Un dato perdido
+   * no debe frenar a los siguientes. Si el canal no lo permite, equivale a `send`.
+   */
+  sendFast(message: string): void;
   onMessage(handler: (line: string) => void): void;
   onStateChange(handler: (state: TransportState, detail?: string) => void): void;
   disconnect(): void;
@@ -47,27 +76,119 @@ export class LineFramer {
   }
 }
 
-export function encodeInput(input: InputState): string {
-  return `I|${input.left ? 1 : 0}|${input.right ? 1 : 0}|${input.jump ? 1 : 0}\n`;
+export function encodeInput(input: InputState, history?: { firstSeq: number; bits: readonly number[] }): string {
+  const base = `I|${input.left ? 1 : 0}|${input.right ? 1 : 0}|${input.jump ? 1 : 0}`;
+  return history ? `${base}|${history.firstSeq}|${history.bits.join('')}\n` : `${base}\n`;
+}
+
+const PHASES: readonly GamePhase[] = ['playing', 'respawning', 'won'];
+
+/** Seis cifras significativas: más que suficiente para píxeles, y sin perder ceros exactos. */
+function num(v: number): string {
+  return String(Number(v.toPrecision(6)));
+}
+
+function encodePlayer(p: PlayerNetState): string {
+  const flags =
+    (p.facing > 0 ? 1 : 0) | (p.grounded ? 2 : 0) | (p.onIce ? 4 : 0) | (p.prevJump ? 8 : 0) | (p.alive ? 16 : 0);
+  return [num(p.vx), num(p.vy), flags, num(p.coyoteTimer), num(p.jumpBufferTimer)].join(',');
 }
 
 export function encodeSnapshot(
-  p1x: number,
-  p1y: number,
-  p2x: number,
-  p2y: number,
-  trapBitmask: number,
-  tick: number
+  state: SimNetState,
+  link: { serial: number; run: number; levelId: number; ackSeq: number; p1Input: InputState }
 ): string {
-  return `S|${p1x.toFixed(1)},${p1y.toFixed(1)},${p2x.toFixed(1)},${p2y.toFixed(1)}|${trapBitmask | 0}|${tick | 0}\n`;
+  const [p1, p2] = state.players;
+  const pending = Object.entries(state.pendingDelays).map(([i, n]) => `${i}:${n}`);
+  return (
+    [
+      'S',
+      [p1.x, p1.y, p2.x, p2.y].map((v) => String(Number(v.toFixed(3)))).join(','),
+      state.trapBitmask | 0,
+      state.tick | 0,
+      // La versión 1.3.0 y anteriores leen hasta aquí e ignoran el resto
+      [
+        link.serial,
+        link.run,
+        link.levelId,
+        link.ackSeq,
+        inputToBits(link.p1Input),
+        PHASES.indexOf(state.phase),
+        state.deaths,
+        state.jumpCount,
+        state.pressedBits,
+        state.wasPressedBits,
+      ].join(','),
+      encodePlayer(p1),
+      encodePlayer(p2),
+      state.jumpTicks.join(','),
+      pending.join(','),
+    ].join('|') + '\n'
+  );
+}
+
+function parseNumbers(text: string | undefined, count: number): number[] | null {
+  const values = (text ?? '').split(',').map(Number);
+  return values.length === count && values.every(Number.isFinite) ? values : null;
+}
+
+function parsePlayer(x: number, y: number, text: string | undefined): PlayerNetState | null {
+  const v = parseNumbers(text, 5);
+  if (!v) return null;
+  const flags = v[2];
+  return {
+    x,
+    y,
+    vx: v[0],
+    vy: v[1],
+    facing: flags & 1 ? 1 : -1,
+    grounded: (flags & 2) !== 0,
+    onIce: (flags & 4) !== 0,
+    prevJump: (flags & 8) !== 0,
+    alive: (flags & 16) !== 0,
+    coyoteTimer: v[3],
+    jumpBufferTimer: v[4],
+  };
+}
+
+function parseSnapshotDetail(parts: string[], pos: number[], trapBitmask: number, tick: number): SnapshotDetail | undefined {
+  if (parts.length < 9) return undefined;
+  const link = parseNumbers(parts[4], 10);
+  const p1 = parsePlayer(pos[0], pos[1], parts[5]);
+  const p2 = parsePlayer(pos[2], pos[3], parts[6]);
+  if (!link || !p1 || !p2) return undefined;
+  const pendingDelays: Record<number, number> = {};
+  for (const pair of parts[8] ? parts[8].split(',') : []) {
+    const [i, n] = pair.split(':').map(Number);
+    if (Number.isFinite(i) && Number.isFinite(n)) pendingDelays[i] = n;
+  }
+  return {
+    serial: link[0],
+    run: link[1],
+    levelId: link[2],
+    ackSeq: link[3],
+    p1Input: inputFromBits(link[4]),
+    state: {
+      tick,
+      phase: PHASES[link[5]] ?? 'playing',
+      deaths: link[6],
+      trapBitmask,
+      players: [p1, p2],
+      jumpCount: link[7],
+      jumpTicks: parts[7] ? parts[7].split(',').map(Number).filter(Number.isFinite) : [],
+      pendingDelays,
+      pressedBits: link[8],
+      wasPressedBits: link[9],
+    },
+  };
 }
 
 export function encodeLevelEvent(levelId: number): string {
   return `E|LVL|${levelId}\n`;
 }
 
-export function encodeDieEvent(deaths: number): string {
-  return `E|DIE|${deaths}\n`;
+export function encodeDieEvent(deaths: number, playerId: 0 | 1, x: number, y: number): string {
+  return `E|DIE|${deaths}|${playerId}|${x.toFixed(1)}|${y.toFixed(1)}\n`;
 }
 
 export function encodeWinEvent(): string {
@@ -95,6 +216,11 @@ export function encodeHeartbeat(phase: 'PING' | 'PONG'): string {
   return `P|${phase}\n`;
 }
 
+function parseInputHistory(seqText?: string, bitsText?: string): { firstSeq: number; bits: number[] } | undefined {
+  if (!seqText || !bitsText || !/^\d+$/.test(seqText) || !/^[0-7]+$/.test(bitsText)) return undefined;
+  return { firstSeq: Number(seqText), bits: Array.from(bitsText, Number) };
+}
+
 export function parseMessage(rawLine: string): NetMessage | null {
   const line = rawLine.trim();
   if (!line) return null;
@@ -109,6 +235,7 @@ export function parseMessage(rawLine: string): NetMessage | null {
         right: parts[2] === '1',
         jump: parts[3] === '1',
       },
+      history: parseInputHistory(parts[4], parts[5]),
     };
   }
 
@@ -138,6 +265,7 @@ export function parseMessage(rawLine: string): NetMessage | null {
       p2y,
       trapBitmask: trapBitmask | 0,
       tick: Number.isFinite(tick) ? tick | 0 : 0,
+      detail: parseSnapshotDetail(parts, [p1x, p1y, p2x, p2y], trapBitmask | 0, tick | 0),
     };
   }
 
@@ -157,7 +285,15 @@ export function parseMessage(rawLine: string): NetMessage | null {
     if (sub === 'DIE' && parts.length >= 3) {
       const deaths = Number.parseInt(parts[2], 10);
       if (!Number.isFinite(deaths)) return null;
-      return { kind: 'event', event: 'DIE', deaths };
+      const x = Number(parts[4]);
+      const y = Number(parts[5]);
+      const who = parts.length >= 6 && Number.isFinite(x) && Number.isFinite(y);
+      return {
+        kind: 'event',
+        event: 'DIE',
+        deaths,
+        who: who ? { playerId: parts[3] === '1' ? 1 : 0, x, y } : undefined,
+      };
     }
     if (sub === 'WIN') return { kind: 'event', event: 'WIN' };
     if (sub === 'RST') return { kind: 'event', event: 'RST' };

@@ -2,6 +2,14 @@ import Peer, { type DataConnection } from 'peerjs';
 import { APP_CONFIG } from '../config.ts';
 import { LineFramer, type GameTransport, type TransportState } from './GameTransport.ts';
 
+/**
+ * Canal rápido (sin orden ni reenvíos) paralelo al de PeerJS. Al ser `negotiated`, los dos
+ * lados lo abren con el mismo id sin pasar por la señalización.
+ */
+const FAST_CHANNEL_ID = 101;
+/** Aviso, por el canal fiable, de que este lado ya puede recibir por el rápido. */
+const FAST_READY = 'F|1';
+
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 function generateRoomCode(): string {
@@ -16,6 +24,8 @@ export class PeerJSTransport implements GameTransport {
   public readonly kind = 'peerjs' as const;
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
+  private fastChannel: RTCDataChannel | null = null;
+  private remoteFastReady = false;
   private readonly framer = new LineFramer();
   private messageHandler: ((line: string) => void) | null = null;
   private stateHandler: ((state: TransportState, detail?: string) => void) | null = null;
@@ -117,10 +127,13 @@ export class PeerJSTransport implements GameTransport {
 
   private attachConnection(conn: DataConnection): void {
     this.conn = conn;
+    this.fastChannel = null;
+    this.remoteFastReady = false;
     this.framer.reset();
 
     conn.on('open', () => {
       if (this.destroyed) return;
+      this.openFastChannel(conn);
       this.emitState('connected', this.roomCode);
     });
 
@@ -134,7 +147,8 @@ export class PeerJSTransport implements GameTransport {
             : String(data);
       const lines = this.framer.push(text);
       for (const line of lines) {
-        this.messageHandler?.(line);
+        if (line === FAST_READY) this.remoteFastReady = true;
+        else this.messageHandler?.(line);
       }
     });
 
@@ -147,6 +161,41 @@ export class PeerJSTransport implements GameTransport {
       if (this.destroyed) return;
       this.emitState('error', `Error de canal de datos: ${err.message}`);
     });
+  }
+
+  private openFastChannel(conn: DataConnection): void {
+    try {
+      const channel = conn.peerConnection.createDataChannel('fast', {
+        negotiated: true,
+        id: FAST_CHANNEL_ID,
+        ordered: false,
+        maxRetransmits: 0,
+      });
+      channel.onopen = () => {
+        if (this.fastChannel === channel) this.send(`${FAST_READY}\n`);
+      };
+      channel.onmessage = (ev: MessageEvent) => {
+        if (this.destroyed || this.fastChannel !== channel || typeof ev.data !== 'string') return;
+        const line = ev.data.trim();
+        if (line) this.messageHandler?.(line);
+      };
+      this.fastChannel = channel;
+    } catch {
+      this.fastChannel = null; // Sin canal rápido se juega por el fiable
+    }
+  }
+
+  public sendFast(message: string): void {
+    const channel = this.fastChannel;
+    if (!channel || !this.remoteFastReady || channel.readyState !== 'open') {
+      this.send(message);
+      return;
+    }
+    try {
+      channel.send(message);
+    } catch {
+      this.send(message);
+    }
   }
 
   public send(message: string): void {
@@ -170,6 +219,8 @@ export class PeerJSTransport implements GameTransport {
       // noop
     }
     this.conn = null;
+    this.fastChannel = null;
+    this.remoteFastReady = false;
     try {
       this.peer?.destroy();
     } catch {
