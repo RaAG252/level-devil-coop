@@ -13,6 +13,7 @@ import { validateLevelDefinition, type LevelDefinition } from '../src/levels/Lev
 import type { Candidate, CandidateSpec } from './levelgen/candidate.ts';
 import { NAMES } from './levelgen/names.ts';
 import { PER_THEME, THEME_ORDER, candidateSpecs, selectLevels } from './levelgen/select.ts';
+import { parSeconds } from './levelgen/par.ts';
 import { encodeRecording, executionRisk, solve } from './levelgen/solver.ts';
 import { TUTORIAL_PLANS, buildTutorialLevels } from './levelgen/tutorial.ts';
 
@@ -108,3 +109,4 @@ THEME_ORDER.forEach((themeId, k) => {
   console.log(`✓ ${files[k]}: ${own.length} niveles`);
 });
 writeFileSync('scripts/level-solutions.json', `[\n${solutions.map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
+writeFileSync('src/levels/par-times.json', `${JSON.stringify(solutions.map((s) => parSeconds(s.solutions[0])))}\n`);

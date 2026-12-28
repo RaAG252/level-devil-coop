@@ -22,9 +22,11 @@ import {
   encodeProgressEvent,
   encodeResetEvent,
   encodeSnapshot,
+  encodeVersionEvent,
   encodeWinEvent,
   parseMessage,
 } from '../src/net/GameTransport.ts';
+import { parSeconds } from './levelgen/par.ts';
 import { ProgressStore } from '../src/storage/ProgressStore.ts';
 import { decodeRecording, replayWins } from './levelgen/solver.ts';
 import { MIN_DIFFERENT_TILES, tileDistance, trapSignature } from './levelgen/similarity.ts';
@@ -240,6 +242,29 @@ assert.equal(imp.ok, true, 'Importación de backup JSON debe funcionar');
 assert.equal(restored.getActiveP1().unlockedLevel, 4);
 console.log('✓ ProgressStore secuencial, regla 2 móviles (50 vs 30 → 30) y backup JSON verificados');
 
+// Estrellas y estadísticas por nivel
+const starStore = new ProgressStore(200);
+const me = () => starStore.getActiveP1();
+const stars = (id: number, par: number) => Object.values(starStore.getStars(me(), id, par));
+starStore.recordPlayed(me().id, 5, 31.26, 2);
+assert.deepEqual(stars(5, 20), [false, false, false], 'Jugar sin terminar no da estrellas');
+starStore.recordLevelCompletion(me().id, 5, 2, 20.01);
+assert.deepEqual(stars(5, 20), [true, false, false], '20,01 s no cumple un objetivo de 20 s');
+starStore.recordLevelCompletion(me().id, 5, 0, 25);
+assert.deepEqual(stars(5, 20), [true, true, false]);
+starStore.recordLevelCompletion(me().id, 5, 3, 20);
+assert.deepEqual(stars(5, 20), [true, true, true], 'Cada estrella se puede ganar en un intento distinto');
+assert.deepEqual(me().stats, { 5: { deaths: 2, timeS: 31.3, wins: 3 } });
+const starBackup = new ProgressStore(200);
+assert.equal(starBackup.importBackupJson(starStore.exportBackupJson()).ok, true);
+assert.deepEqual(starBackup.getActiveP1(), me(), 'El backup conserva estrellas y estadísticas');
+const oldBackup = { version: 2, activeP1Id: 'a', activeP2Id: '__same__', profiles: [{ id: 'a', name: 'Ana', completed: { 1: true }, bestDeaths: { 1: 0 } }] };
+assert.equal(starBackup.importBackupJson(JSON.stringify(oldBackup)).ok, true);
+assert.deepEqual(Object.values(starBackup.getStars(starBackup.getActiveP1(), 1, 20)), [true, true, false], 'El progreso de la v1.3.1 conserva sus estrellas');
+const expectedPars = (JSON.parse(readFileSync(resolve(process.cwd(), 'scripts/level-solutions.json'), 'utf-8')) as Array<{ solutions: string[] }>).map((s) => parSeconds(s.solutions[0]));
+assert.deepEqual(JSON.parse(readFileSync(resolve(process.cwd(), 'src/levels/par-times.json'), 'utf-8')), expectedPars, 'par-times.json no corresponde a los niveles: npm run generate-levels');
+console.log('✓ Estrellas, tiempos objetivo y estadísticas por nivel verificados');
+
 // 5. Verificar protocolo compacto extendido (S|...|tick, E|PRG|, E|PAU|, E|PIN|, P|PING)
 const framer = new LineFramer();
 simMech.players[0].x = 120.4;
@@ -253,15 +278,16 @@ const stream =
   encodeSnapshot(netState, link) +
   encodeLevelEvent(42) +
   encodeDieEvent(7, 1, 120.5, 300) +
-  encodeWinEvent() +
+  encodeWinEvent(754) +
   encodeResetEvent() +
   encodeProgressEvent(15, 'Mateo') +
   encodePauseEvent(true) +
   encodePingEvent(1, 2) +
   encodeHeartbeat('PING') +
-  encodeHeartbeat('PONG');
+  encodeHeartbeat('PONG') +
+  encodeVersionEvent('1.4.0');
 const lines = [...framer.push(stream.slice(0, 14)), ...framer.push(stream.slice(14))];
-assert.equal(lines.length, 11);
+assert.equal(lines.length, 12);
 const snap = parseMessage(lines[1]);
 assert.ok(snap?.kind === 'snapshot' && snap.detail);
 assert.deepEqual([snap.p1x, snap.trapBitmask, snap.tick], [120.4, 5, netState.tick]);
@@ -284,6 +310,9 @@ assert.deepEqual(parseMessage(lines[7]), { kind: 'event', event: 'PAU', paused: 
 assert.deepEqual(parseMessage(lines[8]), { kind: 'event', event: 'PIN', playerId: 1, ping: 2 });
 assert.deepEqual(parseMessage(lines[9]), { kind: 'heartbeat', phase: 'PING' });
 assert.deepEqual(parseMessage(lines[10]), { kind: 'heartbeat', phase: 'PONG' });
+assert.deepEqual(parseMessage(lines[4]), { kind: 'event', event: 'WIN', ticks: 754 });
+assert.deepEqual(parseMessage('E|WIN'), { kind: 'event', event: 'WIN' }, 'La v1.3.1 no envía la duración');
+assert.deepEqual(parseMessage(lines[11]), { kind: 'event', event: 'VER', version: '1.4.0' });
 console.log('✓ Protocolo compacto (estado completo, historial de inputs, PRG, PAU, PIN, heartbeat) verificado');
 
 // 6. Verificar SemVer

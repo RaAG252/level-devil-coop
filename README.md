@@ -5,7 +5,8 @@ Plataformas cooperativo para 2 jugadores inspirado en *Level Devil* (TypeScript 
 - **Física determinista 60 Hz** exclusiva del Host (*coyote time* y *jump buffering* de 100 ms, colisión superior para subirse a la cabeza del compañero).
 - **200 niveles 100 % declarativos (dificultad adolescente / *Level Devil*)** en `src/levels/theme1_dungeon.json`–`theme5_inferno.json` (**5 temáticas × 40**). Solo niveles `1–3` tienen subtítulo tutorial; `4–200` son sorpresa pura sin spoilers.
 - **Progreso en 2 teléfonos (`localStorage` + Backup JSON + `E|PRG|`):** al conectar, ambos empiezan en el nivel más retrasado (`Math.min(host, guest)`) y cada nivel completado se guarda localmente en los dos dispositivos.
-- **Pack móvil y red `v1.2.0`:** predicción local en P2 (Invitado), pausa sincronizada (`E|PAU|`), reconexión automática `15 s`, pings cooperativos (`📍`/`⬆`/`⚡`), tamaño táctil ajustable, vibración háptica nativa (`CoopHapticsPlugin.java`), icono adaptativo propio, R8 (`minifyEnabled` + `shrinkResources`) y editor visual PC (`?editor=1`).
+- **Pack móvil y red `v1.2.0`:** predicción local en P2 (Invitado), pausa sincronizada (`E|PAU|`), reconexión automática `120 s`, pings cooperativos (`📍`/`⬆`/`⚡`), tamaño táctil ajustable, vibración háptica nativa (`CoopHapticsPlugin.java`), icono adaptativo propio, R8 (`minifyEnabled` + `shrinkResources`) y editor visual PC (`?editor=1`).
+- **Estrellas y estadísticas por nivel** (muertes, tiempo y récords), guardadas solo en el dispositivo.
 - **Multijugador desacoplado:** Local 2J en teclado (`WASD` / Flechas), Online por código de 4 letras (PeerJS/WebRTC) y Offline sin cobertura en Android (Google Nearby Connections `P2P_POINT_TO_POINT`).
 - **Auto-actualización in-app** desde GitHub Releases (`AppUpdaterPlugin.java` + progreso de descarga).
 - **CI/CD automático** en `.github/workflows/release-apk.yml`.

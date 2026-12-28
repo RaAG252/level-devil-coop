@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config.ts';
 import type { Haptics } from '../audio/Haptics.ts';
 import { SoundFX } from '../audio/SoundFX.ts';
 import { FIXED_DT, PLAYER_HEIGHT, PLAYER_WIDTH, PhysicsSim } from '../engine/PhysicsSim.ts';
@@ -18,6 +19,7 @@ import {
   encodeProgressEvent,
   encodeResetEvent,
   encodeSnapshot,
+  encodeVersionEvent,
   encodeWinEvent,
   parseMessage,
   type GameTransport,
@@ -40,8 +42,15 @@ export interface SessionHudCallbacks {
     remotePaused: boolean;
     customLevel: boolean;
   }) => void;
-  onLevelWin?: (levelId: number, deaths: number, mode: SessionMode) => void;
+  /** `timeS`: duración del intento ganador, desde la última reaparición. */
+  onLevelWin?: (levelId: number, deaths: number, mode: SessionMode, timeS?: number) => void;
   onRemoteProgress?: (unlockedLevel: number, playerName: string) => void;
+  /** Al presentarse el compañero. `null`: v1.3.1 o anterior, que no dice su versión. */
+  onRemoteVersion?: (version: string | null) => void;
+  /** Tiempo jugado (sin pausas) y muertes desde el último aviso, para las estadísticas del nivel. */
+  onPlayed?: (levelId: number, timeS: number, deaths: number, mode: SessionMode) => void;
+  /** Hace demasiado que no llega nada del otro móvil, aunque el canal parezca abierto. */
+  onLinkSilent?: () => void;
 }
 
 interface NetSnapshotSample {
@@ -59,6 +68,9 @@ const NET_SEND_INTERVAL_MS = 1000 / 30 - 4;
 /** Solo con un Host 1.3.0 o anterior, cuyos snapshots no permiten predecir. */
 const LEGACY_INTERP_DELAY_MS = 70;
 const HEARTBEAT_MS = 2000;
+/** Tres latidos perdidos. WebRTC puede tardar medio minuto en dar el canal por cerrado. */
+const LINK_SILENT_MS = 6500;
+const PLAYED_REPORT_S = 10;
 const PING_DURATION_S = 1.8;
 
 export class GameSession {
@@ -100,7 +112,14 @@ export class GameSession {
   private lastSentGuestInput: InputState = emptyInput();
   private lastGuestSendMs = 0;
   private lastHeartbeatMs = 0;
+  private lastHeardMs = 0;
+  private remoteVersion: string | null = null;
+  private guestRecordedRun: number | null = null;
   private simTickCounter = 0;
+
+  // Estadísticas aún sin comunicar del nivel en curso
+  private playedS = 0;
+  private playedDeaths = 0;
 
   // Bucle principal
   private rafId: number | null = null;
@@ -155,6 +174,8 @@ export class GameSession {
       const rawDt = (nowMs - this.lastFrameMs) / 1000;
       this.lastFrameMs = nowMs;
       const frameDt = Math.max(0, Math.min(0.1, rawDt));
+      // Al volver de segundo plano, el silencio era nuestro: dar al otro ocasión de hablar
+      if (rawDt > 1) this.lastHeardMs = nowMs;
       this.elapsedS += frameDt;
 
       this.update(frameDt, nowMs);
@@ -220,6 +241,43 @@ export class GameSession {
     this.activePings.push({ playerId, kind, remainingS: PING_DURATION_S });
   }
 
+  /** Suma al nivel actual lo jugado desde el último aviso. Llamar antes de cambiar de nivel. */
+  public reportPlayed(): void {
+    const { playedS, playedDeaths } = this;
+    this.playedS = 0;
+    this.playedDeaths = 0;
+    // Menos de un segundo es el paso fugaz por un nivel al conectar, no una partida
+    if (playedDeaths === 0 && playedS < 1) return;
+    this.callbacks.onPlayed?.(this.level.id, playedS, playedDeaths, this.mode);
+  }
+
+  private countPlayed(frameDt: number): void {
+    if (this.customLevelActive) return;
+    this.playedS += frameDt;
+    if (this.playedS >= PLAYED_REPORT_S) this.reportPlayed();
+  }
+
+  /** La conexión se ha perdido: congela la partida, sin olvidarla, hasta `reattach...`. */
+  public detach(): void {
+    this.transport = null;
+    this.reportPlayed();
+    this.localPaused = true;
+    this.accumulator = 0;
+    this.notifyHud();
+  }
+
+  private introduce(transport: GameTransport, me?: { unlockedLevel: number; playerName: string }): void {
+    this.remoteVersion = null;
+    this.lastHeartbeatMs = this.lastHeardMs = performance.now();
+    transport.send(encodeVersionEvent(APP_CONFIG.appVersion));
+    if (me) transport.send(encodeProgressEvent(me.unlockedLevel, me.playerName));
+  }
+
+  private handleIntroduction(unlockedLevel: number, playerName: string): void {
+    this.callbacks.onRemoteProgress?.(unlockedLevel, playerName);
+    this.callbacks.onRemoteVersion?.(this.remoteVersion);
+  }
+
   public startLocal(levelId = 1): void {
     this.transport = null;
     this.mode = 'local';
@@ -264,13 +322,9 @@ export class GameSession {
     this.hostRun++;
     this.accumulator = 0;
     this.simTickCounter = 0;
-    this.lastHeartbeatMs = performance.now();
 
     this.bindHostMessages(transport);
-
-    if (hostProgress) {
-      transport.send(encodeProgressEvent(hostProgress.unlockedLevel, hostProgress.playerName));
-    }
+    this.introduce(transport, hostProgress);
     transport.send(encodeLevelEvent(this.level.id));
     this.sendSnapshotNow();
     this.notifyHud();
@@ -283,20 +337,21 @@ export class GameSession {
     this.transport = transport;
     this.localPaused = false;
     this.remotePaused = false;
-    this.lastHeartbeatMs = performance.now();
     this.guestInputs = new InputQueue();
     this.bindHostMessages(transport);
-    if (hostProgress) {
-      transport.send(encodeProgressEvent(hostProgress.unlockedLevel, hostProgress.playerName));
-    }
+    this.introduce(transport, hostProgress);
     transport.send(encodeLevelEvent(this.level.id));
     this.sendSnapshotNow();
+    // El corte pudo llevarse la victoria: sin ella el Invitado no guardaría el nivel
+    if (this.sim.phase === 'won') transport.send(encodeWinEvent(this.sim.currentTick));
     transport.send(encodePauseEvent(false));
     this.notifyHud();
   }
 
   private bindHostMessages(transport: GameTransport): void {
     transport.onMessage((line) => {
+      if (this.transport !== transport) return;
+      this.lastHeardMs = performance.now();
       const msg = parseMessage(line);
       if (!msg) return;
       if (msg.kind === 'input') {
@@ -305,8 +360,10 @@ export class GameSession {
       } else if (msg.kind === 'heartbeat') {
         if (msg.phase === 'PING') transport.send(encodeHeartbeat('PONG'));
       } else if (msg.kind === 'event') {
-        if (msg.event === 'PRG') {
-          this.callbacks.onRemoteProgress?.(msg.unlockedLevel, msg.playerName);
+        if (msg.event === 'VER') {
+          this.remoteVersion = msg.version;
+        } else if (msg.event === 'PRG') {
+          this.handleIntroduction(msg.unlockedLevel, msg.playerName);
         } else if (msg.event === 'PAU') {
           this.remotePaused = msg.paused;
           this.notifyHud();
@@ -334,13 +391,10 @@ export class GameSession {
     this.resetGuestState(LEVELS[0]);
     this.lastSentGuestInput = emptyInput();
     this.lastGuestSendMs = 0;
-    this.lastHeartbeatMs = performance.now();
+    this.guestRecordedRun = null;
 
     this.bindGuestMessages(transport);
-
-    if (guestProgress) {
-      transport.send(encodeProgressEvent(guestProgress.unlockedLevel, guestProgress.playerName));
-    }
+    this.introduce(transport, guestProgress);
 
     this.notifyHud();
   }
@@ -352,19 +406,18 @@ export class GameSession {
     this.transport = transport;
     this.localPaused = false;
     this.remotePaused = false;
-    this.lastHeartbeatMs = performance.now();
     this.predictor.resetLink();
     this.guestRun = null;
     this.bindGuestMessages(transport);
-    if (guestProgress) {
-      transport.send(encodeProgressEvent(guestProgress.unlockedLevel, guestProgress.playerName));
-    }
+    this.introduce(transport, guestProgress);
     transport.send(encodePauseEvent(false));
     this.notifyHud();
   }
 
   private bindGuestMessages(transport: GameTransport): void {
     transport.onMessage((line) => {
+      if (this.transport !== transport) return;
+      this.lastHeardMs = performance.now();
       const msg = parseMessage(line);
       if (!msg) return;
       if (msg.kind === 'snapshot') {
@@ -380,6 +433,8 @@ export class GameSession {
           this.notifyHud();
         } else if (msg.event === 'DIE') {
           this.guestDeaths = msg.deaths;
+          this.playedDeaths++;
+          this.reportPlayed();
           if (this.guestRun === null) this.guestAlive = false;
           this.sfx.playDeath();
           this.haptics.death();
@@ -397,12 +452,19 @@ export class GameSession {
           this.notifyHud();
         } else if (msg.event === 'WIN') {
           this.guestWon = true;
-          this.sfx.playWin();
-          this.haptics.medium();
-          this.callbacks.onLevelWin?.(this.level.id, this.guestDeaths, 'guest');
+          // Tras una reconexión el Host repite el aviso, por si no llegó
+          if (this.guestRun === null || this.guestRun !== this.guestRecordedRun) {
+            this.guestRecordedRun = this.guestRun;
+            this.sfx.playWin();
+            this.haptics.medium();
+            this.reportPlayed();
+            this.callbacks.onLevelWin?.(this.level.id, this.guestDeaths, 'guest', msg.ticks && msg.ticks * FIXED_DT);
+          }
           this.notifyHud();
+        } else if (msg.event === 'VER') {
+          this.remoteVersion = msg.version;
         } else if (msg.event === 'PRG') {
-          this.callbacks.onRemoteProgress?.(msg.unlockedLevel, msg.playerName);
+          this.handleIntroduction(msg.unlockedLevel, msg.playerName);
         } else if (msg.event === 'PAU') {
           this.remotePaused = msg.paused;
           this.notifyHud();
@@ -416,6 +478,7 @@ export class GameSession {
   }
 
   public returnToMenu(previewLevelId = 1): void {
+    this.reportPlayed();
     this.transport = null;
     this.mode = 'menu';
     this.customLevelActive = false;
@@ -429,6 +492,7 @@ export class GameSession {
 
   public selectLevel(levelId: number): void {
     if (this.mode === 'guest') return;
+    this.reportPlayed();
     this.customLevelActive = false;
     this.level = getLevelById(levelId);
     this.sim.loadLevel(this.level, true);
@@ -465,6 +529,7 @@ export class GameSession {
   }
 
   private resetGuestState(lvl: LevelDefinition): void {
+    if (lvl !== this.level) this.reportPlayed();
     this.level = lvl;
     this.guestMask = 0;
     this.guestTick = 0;
@@ -548,6 +613,10 @@ export class GameSession {
       this.transport.send(encodeHeartbeat('PING'));
       this.lastHeartbeatMs = nowMs;
     }
+    if (this.transport && nowMs - this.lastHeardMs >= LINK_SILENT_MS) {
+      this.callbacks.onLinkSilent?.();
+      return;
+    }
 
     const isPaused = this.localPaused || this.remotePaused;
     if (isPaused) {
@@ -560,6 +629,7 @@ export class GameSession {
     }
 
     // Local / Host: simulación autoritativa a 60 Hz
+    if (this.sim.phase !== 'won') this.countPlayed(frameDt);
     this.accumulator += frameDt;
     while (this.accumulator >= FIXED_DT) {
       this.accumulator -= FIXED_DT;
@@ -589,6 +659,7 @@ export class GameSession {
 
   private updateGuest(frameDt: number, nowMs: number): void {
     const input = mergeInputs(this.keyboard.getSinglePlayerInput(), this.touch.getInput());
+    if (!this.guestWon && (this.guestRun !== null || this.legacySnapshots.length > 0)) this.countPlayed(frameDt);
 
     this.predictor.decay(frameDt);
     this.predictor.reconcile(this.level);
@@ -665,6 +736,10 @@ export class GameSession {
           this.renderer.triggerShake(3.5, 0.1);
           break;
         case 'death':
+          if (!this.customLevelActive) {
+            this.playedDeaths++;
+            this.reportPlayed();
+          }
           this.sfx.playDeath();
           this.haptics.death();
           this.renderer.spawnDeathBurst(ev.x, ev.y, ev.playerId);
@@ -689,10 +764,11 @@ export class GameSession {
           this.sfx.playWin();
           this.haptics.medium();
           if (!this.customLevelActive) {
-            this.callbacks.onLevelWin?.(this.level.id, this.sim.deaths, this.mode);
+            this.reportPlayed();
+            this.callbacks.onLevelWin?.(this.level.id, this.sim.deaths, this.mode, this.sim.currentTick * FIXED_DT);
           }
           if (this.mode === 'host' && this.transport) {
-            this.transport.send(encodeWinEvent());
+            this.transport.send(encodeWinEvent(this.sim.currentTick));
           }
           hudDirty = true;
           break;

@@ -941,3 +941,70 @@ body {
     font-size: 26px;
   }
 }
+
+/* Estrellas y estadísticas */
+.star {
+  color: #5b514a;
+}
+
+.star.on {
+  color: var(--accent-gold);
+}
+
+.level-box-sub .stars {
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.star-goals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+}
+
+.star-goal {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.star-goal.on {
+  color: var(--cream);
+}
+
+.star-goal .star {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.stats-scroll {
+  overflow: auto;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--cream);
+}
+
+.stats-table th,
+.stats-table td {
+  padding: 6px 8px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid #3a332e;
+}
+
+.stats-table th {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.stats-table :is(th, td):is(:first-child, :nth-child(2)) {
+  text-align: left;
+}

@@ -10,6 +10,29 @@ const FAST_CHANNEL_ID = 101;
 /** Aviso, por el canal fiable, de que este lado ya puede recibir por el rápido. */
 const FAST_READY = 'F|1';
 
+const HOST_TIMEOUT_MS = 12_000;
+/**
+ * Tras un corte, la primera llamada a la sala puede perderse en la conexión muerta del Anfitrión, así
+ * que se repite pronto; las siguientes esperan más, por si solo es que la red va lenta.
+ */
+const JOIN_TIMEOUTS_MS = [6000, 10_000, 15_000];
+const SIGNALING_RETRY_MS = 2000;
+/** Un canal abierto recibe al menos un latido cada 2 s: con este silencio, el otro lado ya no está. */
+const STALE_CONN_MS = 4000;
+
+/**
+ * La sala es el código más un token secreto. Tras un corte, el servidor sigue creyendo ocupado
+ * el código durante un minuto o más, y solo deja recuperarlo a quien presenta el mismo token.
+ */
+export interface PeerRoom {
+  code: string;
+  token: string;
+}
+
+function createToken(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 function generateRoomCode(): string {
@@ -30,10 +53,17 @@ export class PeerJSTransport implements GameTransport {
   private messageHandler: ((line: string) => void) | null = null;
   private stateHandler: ((state: TransportState, detail?: string) => void) | null = null;
   private roomCode = '';
-  private destroyed = false;
+  private roomToken = '';
+  private lastDataMs = 0;
+  private openTimer: number | null = null;
+  private signalingTimer: number | null = null;
 
   public getRoomCode(): string {
     return this.roomCode;
+  }
+
+  public getRoom(): PeerRoom {
+    return { code: this.roomCode, token: this.roomToken };
   }
 
   public onMessage(handler: (line: string) => void): void {
@@ -48,27 +78,29 @@ export class PeerJSTransport implements GameTransport {
     this.stateHandler?.(state, detail);
   }
 
-  public host(attempt = 0, fixedCode?: string): void {
+  /** Crea una sala, o reabre `room` si se está recuperando una partida. */
+  public host(room?: PeerRoom, attempt = 0): void {
     this.cleanup(false);
-    this.destroyed = false;
-    this.roomCode = fixedCode ? fixedCode.trim().toUpperCase().slice(0, 4) : generateRoomCode();
+    this.roomCode = room?.code ?? generateRoomCode();
+    this.roomToken = room?.token ?? createToken();
     const peerId = `${APP_CONFIG.peerPrefix}${this.roomCode.toLowerCase()}`;
     this.emitState('hosting', this.roomCode);
 
-    const peer = new Peer(peerId, { debug: 0 });
+    const peer = new Peer(peerId, { debug: 0, token: this.roomToken });
     this.peer = peer;
+    let opened = false;
+    this.startOpenTimer(HOST_TIMEOUT_MS, () => this.fail('El servidor de salas no responde.'));
 
     peer.on('open', () => {
-      if (this.destroyed) return;
-      this.emitState('hosting', this.roomCode);
+      if (this.peer !== peer) return;
+      this.clearTimers();
+      if (!opened) this.emitState('hosting', this.roomCode);
+      opened = true;
     });
 
     peer.on('connection', (incoming) => {
-      if (this.destroyed) {
-        incoming.close();
-        return;
-      }
-      if (this.conn && this.conn.open) {
+      const busy = this.conn?.open && Date.now() - this.lastDataMs < STALE_CONN_MS;
+      if (this.peer !== peer || busy) {
         incoming.close();
         return;
       }
@@ -76,23 +108,27 @@ export class PeerJSTransport implements GameTransport {
     });
 
     peer.on('error', (err) => {
-      if (this.destroyed) return;
+      // Con la sala ya abierta, un fallo del servidor de salas no afecta a la partida en curso
+      if (this.peer !== peer || opened) return;
       const errType = (err as { type?: string }).type ?? '';
-      if (errType === 'unavailable-id' && attempt < 5 && !fixedCode) {
-        this.host(attempt + 1);
+      if (errType === 'unavailable-id' && attempt < 5 && !room) {
+        this.host(undefined, attempt + 1);
         return;
       }
-      this.emitState('error', `Error de conexión online: ${err.message || errType || 'desconocido'}`);
+      this.fail(`Error de conexión online: ${err.message || errType || 'desconocido'}`);
     });
 
     peer.on('disconnected', () => {
-      if (!this.destroyed && (!this.conn || !this.conn.open)) {
-        this.emitState('disconnected', 'Se perdió el servidor de señalización.');
-      }
+      if (this.peer !== peer || !opened || this.signalingTimer !== null) return;
+      // Volver al servidor de salas para que el código siga sirviendo (p. ej. al volver de otra app)
+      this.signalingTimer = window.setTimeout(() => {
+        this.signalingTimer = null;
+        if (this.peer === peer && peer.disconnected && !peer.destroyed) peer.reconnect();
+      }, SIGNALING_RETRY_MS);
     });
   }
 
-  public join(rawCode: string): void {
+  public join(rawCode: string, attempt = 0): void {
     const clean = rawCode.trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
     if (clean.length !== 4) {
       this.emitState('error', 'Introduce un código válido de 4 letras.');
@@ -100,45 +136,75 @@ export class PeerJSTransport implements GameTransport {
     }
 
     this.cleanup(false);
-    this.destroyed = false;
     this.roomCode = clean;
+    this.roomToken = '';
     this.emitState('connecting', `Conectando a ${clean}...`);
 
     const peer = new Peer({ debug: 0 });
     this.peer = peer;
+    this.startOpenTimer(JOIN_TIMEOUTS_MS[attempt], () => {
+      if (attempt + 1 < JOIN_TIMEOUTS_MS.length) this.join(clean, attempt + 1);
+      else this.fail(`La sala ${clean} no responde.`);
+    });
 
     peer.on('open', () => {
-      if (this.destroyed) return;
+      if (this.peer !== peer) return;
       const targetId = `${APP_CONFIG.peerPrefix}${clean.toLowerCase()}`;
       const conn = peer.connect(targetId, { reliable: true, serialization: 'raw' });
       this.attachConnection(conn);
     });
 
     peer.on('error', (err) => {
-      if (this.destroyed) return;
+      if (this.peer !== peer || this.conn?.open) return;
       const errType = (err as { type?: string }).type ?? '';
       if (errType === 'peer-unavailable') {
-        this.emitState('error', `No se encontró ninguna sala con código ${clean}.`);
+        this.fail(`No se encontró ninguna sala con código ${clean}.`);
         return;
       }
-      this.emitState('error', `No se pudo conectar: ${err.message || errType || 'error de red'}`);
+      this.fail(`No se pudo conectar: ${err.message || errType || 'error de red'}`);
     });
   }
 
+  private startOpenTimer(timeoutMs: number, onTimeout: () => void): void {
+    this.clearTimers();
+    this.openTimer = window.setTimeout(onTimeout, timeoutMs);
+  }
+
+  private clearTimers(): void {
+    if (this.openTimer !== null) window.clearTimeout(this.openTimer);
+    if (this.signalingTimer !== null) window.clearTimeout(this.signalingTimer);
+    this.openTimer = null;
+    this.signalingTimer = null;
+  }
+
+  /** El intento ha terminado mal: no seguirá probando por su cuenta. */
+  private fail(message: string): void {
+    this.cleanup(false);
+    this.emitState('error', message);
+  }
+
   private attachConnection(conn: DataConnection): void {
+    const previous = this.conn;
     this.conn = conn;
+    previous?.close();
     this.fastChannel = null;
     this.remoteFastReady = false;
     this.framer.reset();
+    let opened = false;
 
     conn.on('open', () => {
-      if (this.destroyed) return;
+      if (this.conn !== conn) return;
+      opened = true;
+      this.lastDataMs = Date.now();
+      if (this.openTimer !== null) window.clearTimeout(this.openTimer);
+      this.openTimer = null;
       this.openFastChannel(conn);
       this.emitState('connected', this.roomCode);
     });
 
     conn.on('data', (data) => {
-      if (this.destroyed) return;
+      if (this.conn !== conn) return;
+      this.lastDataMs = Date.now();
       const text =
         typeof data === 'string'
           ? data
@@ -153,13 +219,15 @@ export class PeerJSTransport implements GameTransport {
     });
 
     conn.on('close', () => {
-      if (this.destroyed) return;
-      this.emitState('disconnected', 'El otro jugador cerró la conexión.');
+      // Un canal que no llegó a abrirse no era una partida: la sala sigue esperando
+      if (this.conn !== conn || !opened) return;
+      this.emitState('disconnected', 'Se cortó la conexión con el otro jugador.');
     });
 
     conn.on('error', (err) => {
-      if (this.destroyed) return;
-      this.emitState('error', `Error de canal de datos: ${err.message}`);
+      // Con el canal abierto basta con `close` o con el aviso de silencio; el Anfitrión sigue esperando
+      if (this.conn !== conn || opened || this.roomToken) return;
+      this.fail(`Error de canal de datos: ${err.message}`);
     });
   }
 
@@ -175,7 +243,8 @@ export class PeerJSTransport implements GameTransport {
         if (this.fastChannel === channel) this.send(`${FAST_READY}\n`);
       };
       channel.onmessage = (ev: MessageEvent) => {
-        if (this.destroyed || this.fastChannel !== channel || typeof ev.data !== 'string') return;
+        if (this.fastChannel !== channel || typeof ev.data !== 'string') return;
+        this.lastDataMs = Date.now();
         const line = ev.data.trim();
         if (line) this.messageHandler?.(line);
       };
@@ -208,25 +277,27 @@ export class PeerJSTransport implements GameTransport {
   }
 
   public disconnect(): void {
-    this.destroyed = true;
     this.cleanup(true);
   }
 
   private cleanup(emit: boolean): void {
-    try {
-      this.conn?.close();
-    } catch {
-      // noop
-    }
+    this.clearTimers();
+    // Se sueltan antes de cerrarlos para que sus últimos avisos ya no cuenten
+    const { conn, peer } = this;
     this.conn = null;
+    this.peer = null;
     this.fastChannel = null;
     this.remoteFastReady = false;
     try {
-      this.peer?.destroy();
+      conn?.close();
     } catch {
       // noop
     }
-    this.peer = null;
+    try {
+      peer?.destroy();
+    } catch {
+      // noop
+    }
     this.framer.reset();
     if (emit) {
       this.emitState('idle');

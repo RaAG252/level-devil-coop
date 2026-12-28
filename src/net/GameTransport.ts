@@ -32,7 +32,9 @@ export type NetMessage =
     }
   | { kind: 'event'; event: 'LVL'; levelId: number }
   | { kind: 'event'; event: 'DIE'; deaths: number; who?: { playerId: 0 | 1; x: number; y: number } }
-  | { kind: 'event'; event: 'WIN' }
+  /** `ticks`: duración del intento ganador; la v1.3.1 y anteriores no la envían. */
+  | { kind: 'event'; event: 'WIN'; ticks?: number }
+  | { kind: 'event'; event: 'VER'; version: string }
   | { kind: 'event'; event: 'RST' }
   | { kind: 'event'; event: 'PRG'; unlockedLevel: number; playerName: string }
   | { kind: 'event'; event: 'PAU'; paused: boolean }
@@ -191,12 +193,17 @@ export function encodeDieEvent(deaths: number, playerId: 0 | 1, x: number, y: nu
   return `E|DIE|${deaths}|${playerId}|${x.toFixed(1)}|${y.toFixed(1)}\n`;
 }
 
-export function encodeWinEvent(): string {
-  return 'E|WIN\n';
+export function encodeWinEvent(ticks: number): string {
+  return `E|WIN|${ticks | 0}\n`;
 }
 
 export function encodeResetEvent(): string {
   return 'E|RST\n';
+}
+
+/** Va siempre antes que `E|PRG`: si llega PRG sin VER, el otro móvil lleva la v1.3.1 o anterior. */
+export function encodeVersionEvent(version: string): string {
+  return `E|VER|${version}\n`;
 }
 
 export function encodeProgressEvent(unlockedLevel: number, playerName: string): string {
@@ -295,7 +302,13 @@ export function parseMessage(rawLine: string): NetMessage | null {
         who: who ? { playerId: parts[3] === '1' ? 1 : 0, x, y } : undefined,
       };
     }
-    if (sub === 'WIN') return { kind: 'event', event: 'WIN' };
+    if (sub === 'WIN') {
+      const ticks = Number.parseInt(parts[2] ?? '', 10);
+      return ticks > 0 ? { kind: 'event', event: 'WIN', ticks } : { kind: 'event', event: 'WIN' };
+    }
+    if (sub === 'VER' && parts.length >= 3) {
+      return { kind: 'event', event: 'VER', version: parts[2].trim().slice(0, 20) };
+    }
     if (sub === 'RST') return { kind: 'event', event: 'RST' };
     if (sub === 'PAU' && parts.length >= 3) {
       return { kind: 'event', event: 'PAU', paused: parts[2] === '1' };

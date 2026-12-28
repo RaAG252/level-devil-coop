@@ -297,10 +297,10 @@ public class CoopNearbyPlugin extends Plugin {
 
         @Override
         public void onDisconnected(@NonNull String endpointId) {
-            if (endpointId.equals(connectedEndpointId)) {
-                connectedEndpointId = null;
-                connectedEndpointName = null;
-            }
+            // Un aviso atrasado de la conexión anterior no debe cortar la que ya la sustituyó
+            if (!endpointId.equals(connectedEndpointId)) return;
+            connectedEndpointId = null;
+            connectedEndpointName = null;
             JSObject obj = new JSObject();
             obj.put("reason", "El otro dispositivo se desconectó.");
             notifyListeners("disconnected", obj);

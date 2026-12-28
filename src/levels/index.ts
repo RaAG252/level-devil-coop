@@ -1,3 +1,4 @@
+import parTimes from './par-times.json';
 import theme1 from './theme1_dungeon.json';
 import theme2 from './theme2_factory.json';
 import theme3 from './theme3_ice.json';
@@ -18,6 +19,11 @@ export const TOTAL_LEVELS = LEVELS.length;
 
 export function getLevelById(id: number): LevelDefinition {
   return LEVELS.find((l) => l.id === id) ?? LEVELS[0];
+}
+
+/** Tiempo objetivo, en segundos, de la estrella de rapidez. */
+export function getParSeconds(levelId: number): number {
+  return parTimes[levelId - 1] ?? 0;
 }
 
 export function getLevelsByTheme(themeId: ThemeId): LevelDefinition[] {

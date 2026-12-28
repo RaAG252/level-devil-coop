@@ -14,14 +14,16 @@ import { Renderer } from './engine/Renderer.ts';
 import { GameSession, type SessionMode } from './game/GameSession.ts';
 import { KeyboardControls } from './input/KeyboardControls.ts';
 import { TouchControls } from './input/TouchControls.ts';
-import { LEVELS, TOTAL_LEVELS, getLevelsByTheme } from './levels/index.ts';
+import { LEVELS, TOTAL_LEVELS, getLevelsByTheme, getParSeconds } from './levels/index.ts';
 import { GRID_COLS, GRID_ROWS } from './levels/LevelSchema.ts';
 import { THEMES, getThemeMeta, type ThemeId } from './levels/Themes.ts';
-import type { PingKind } from './net/GameTransport.ts';
+import type { GameTransport, PingKind } from './net/GameTransport.ts';
 import { NearbyTransport, isNearbyNativeAvailable, type NearbyEndpoint } from './net/NearbyTransport.ts';
-import { PeerJSTransport } from './net/PeerJSTransport.ts';
-import { ProgressStore, SAME_PROFILE_ID } from './storage/ProgressStore.ts';
+import { PeerJSTransport, type PeerRoom } from './net/PeerJSTransport.ts';
+import { Reconnector } from './net/Reconnector.ts';
+import { ProgressStore, SAME_PROFILE_ID, type PlayerProfile } from './storage/ProgressStore.ts';
 import { GitHubUpdater, type ReleaseInfo } from './updater/GitHubUpdater.ts';
+import { compareSemVer } from './updater/SemVer.ts';
 
 type MenuScreen = 'splash' | 'options';
 
@@ -34,6 +36,8 @@ type ActiveModal =
   | { type: 'backup'; json: string; status?: string; isError?: boolean }
   | { type: 'editor' }
   | { type: 'reconnecting'; secondsLeft: number; detail: string }
+  | { type: 'version'; remote: string | null }
+  | { type: 'stats'; from: 'options' | 'playing' }
   | { type: 'online-menu' }
   | { type: 'online-host'; code: string; status: string; isError?: boolean }
   | { type: 'online-join'; codeInput: string; status: string; isError?: boolean }
@@ -79,14 +83,12 @@ let nearbyTransport: NearbyTransport | null = null;
 let remotePlayerName = 'Compañero';
 let remoteUnlockedLevel = TOTAL_LEVELS;
 let initialProgressSynced = false;
-let intentionalDisconnect = false;
-let lastNetMeta:
-  | null
-  | { kind: 'peerjs'; role: 'host' | 'guest'; code: string }
-  | { kind: 'nearby'; role: 'host' | 'guest'; hostName: string } = null;
-let reconnectTimer: number | null = null;
-let reconnectRetryTimer: number | null = null;
-let reconnectDeadlineMs = 0;
+let versionChecked = false;
+type NetMeta =
+  | { kind: 'peerjs'; role: 'host' | 'guest'; room: PeerRoom }
+  | { kind: 'nearby'; role: 'host' | 'guest'; hostName: string };
+let lastNetMeta: NetMeta | null = null;
+let lastWin: { levelId: number; timeS?: number } | null = null;
 
 let editorState: EditorState = createBlankEditorState();
 let toastText: string | null = null;
@@ -104,6 +106,11 @@ let hudState = {
   customLevel: false,
 };
 
+function profilesPlaying(mode: SessionMode): Set<string> {
+  const p1 = progress.getActiveP1().id;
+  return new Set(mode === 'local' ? [p1, progress.getActiveP2().id] : [p1]);
+}
+
 function getEffectiveUnlocked(): number {
   if (hudState.mode === 'local') {
     return Math.min(progress.getActiveP1().unlockedLevel, progress.getActiveP2().unlockedLevel);
@@ -119,17 +126,24 @@ const session = new GameSession(renderer, keyboard, touch, sfx, haptics, {
     hudState = info;
     renderUI();
   },
-  onLevelWin: (levelId, deaths, mode) => {
-    const p1 = progress.getActiveP1();
-    progress.recordLevelCompletion(p1.id, levelId, deaths);
-    if (mode === 'local') {
-      const p2 = progress.getActiveP2();
-      if (p2.id !== p1.id) {
-        progress.recordLevelCompletion(p2.id, levelId, deaths);
-      }
-    } else if (mode === 'host' || mode === 'guest') {
+  onLevelWin: (levelId, deaths, mode, timeS) => {
+    lastWin = { levelId, timeS };
+    for (const id of profilesPlaying(mode)) progress.recordLevelCompletion(id, levelId, deaths, timeS);
+    if (mode === 'host' || mode === 'guest') {
       session.sendProgress(progress.getActiveP1().unlockedLevel, progress.getActiveP1().name);
     }
+    renderUI();
+  },
+  onPlayed: (levelId, timeS, deaths, mode) => {
+    for (const id of profilesPlaying(mode)) progress.recordPlayed(id, levelId, timeS, deaths);
+  },
+  onLinkSilent: () => startReconnectWindow('No llega señal del otro móvil.'),
+  onRemoteVersion: (remote) => {
+    if (versionChecked) return;
+    versionChecked = true;
+    if (remote === APP_CONFIG.appVersion) return;
+    session.setPaused(true);
+    activeModal = { type: 'version', remote };
     renderUI();
   },
   onRemoteProgress: (unlockedLevel, playerName) => {
@@ -168,125 +182,111 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function clearReconnectTimers(): void {
-  if (reconnectTimer !== null) {
-    window.clearInterval(reconnectTimer);
-    reconnectTimer = null;
-  }
-  if (reconnectRetryTimer !== null) {
-    window.clearInterval(reconnectRetryTimer);
-    reconnectRetryTimer = null;
-  }
-}
+const RECONNECT_WINDOW_S = 120;
+
+const reconnector = new Reconnector({
+  windowMs: RECONNECT_WINDOW_S * 1000,
+  retryMs: 1500,
+  attempt: attemptReconnect,
+  onTick: (secondsLeft) => {
+    if (activeModal?.type !== 'reconnecting') return;
+    activeModal = { ...activeModal, secondsLeft };
+    renderUI();
+  },
+  onGiveUp: () => leaveGame('No se ha podido recuperar la conexión.'),
+});
 
 function stopActiveTransports(): void {
-  intentionalDisconnect = true;
-  clearReconnectTimers();
+  reconnector.stop();
   lastNetMeta = null;
   initialProgressSynced = false;
-  if (peerTransport) {
-    peerTransport.disconnect();
-    peerTransport = null;
-  }
-  if (nearbyTransport) {
-    nearbyTransport.disconnect();
-    nearbyTransport = null;
-  }
+  versionChecked = false;
+  peerTransport?.disconnect();
+  peerTransport = null;
+  nearbyTransport?.disconnect();
+  nearbyTransport = null;
   remoteUnlockedLevel = TOTAL_LEVELS;
 }
 
+function leaveGame(message: string): void {
+  stopActiveTransports();
+  activeModal = null;
+  menuScreen = 'options';
+  session.returnToMenu(progress.getActiveP1().unlockedLevel);
+  showToast(message, 4000);
+}
+
+function isPlayingOnline(): boolean {
+  return session.getMode() === 'host' || session.getMode() === 'guest';
+}
+
+/** Con el canal abierto: empieza la partida o, si ya había una, la retoma donde estaba. */
+function enterNetGame(transport: GameTransport, meta: NetMeta, greeting: string): void {
+  const resuming = isPlayingOnline();
+  reconnector.stop();
+  activeModal = null;
+  lastNetMeta = meta;
+  const p1 = progress.getActiveP1();
+  const me = { unlockedLevel: p1.unlockedLevel, playerName: p1.name };
+  if (resuming) {
+    if (meta.role === 'host') session.reattachHost(transport, me);
+    else session.reattachGuest(transport, me);
+  } else if (meta.role === 'host') {
+    remoteUnlockedLevel = p1.unlockedLevel;
+    session.startHost(transport, p1.unlockedLevel, me);
+  } else {
+    session.startGuest(transport, me);
+  }
+  showToast(resuming ? '¡Compañero reconectado!' : greeting);
+}
+
 function startReconnectWindow(detail: string): void {
-  if (intentionalDisconnect || !lastNetMeta || session.getMode() === 'menu') {
-    showToast(detail || 'Conexión cerrada.', 4000);
-    session.returnToMenu(progress.getActiveP1().unlockedLevel);
-    menuScreen = 'options';
-    stopActiveTransports();
-    renderUI();
+  if (reconnector.active || !lastNetMeta || !isPlayingOnline()) return;
+  session.detach();
+  activeModal = { type: 'reconnecting', secondsLeft: RECONNECT_WINDOW_S, detail };
+  renderUI();
+  reconnector.start();
+}
+
+function attemptReconnect(): void {
+  const meta = lastNetMeta;
+  if (!meta) return;
+
+  if (meta.kind === 'peerjs') {
+    peerTransport?.disconnect();
+    const pt = new PeerJSTransport();
+    peerTransport = pt;
+    pt.onStateChange((state, detail) => {
+      if (state === 'connected') enterNetGame(pt, meta, '');
+      else if (state === 'error') reconnector.attemptFailed();
+      else if (state === 'disconnected') startReconnectWindow(detail || 'Se perdió la conexión.');
+    });
+    if (meta.role === 'host') pt.host(meta.room);
+    else pt.join(meta.room.code);
     return;
   }
 
-  clearReconnectTimers();
-  session.setPaused(true, false);
-  reconnectDeadlineMs = Date.now() + 15_000;
-  activeModal = { type: 'reconnecting', secondsLeft: 15, detail };
-  renderUI();
-
-  const meta = lastNetMeta;
-
-  if (meta.kind === 'peerjs') {
-    const attemptPeer = () => {
-      if (peerTransport) peerTransport.disconnect();
-      const pt = new PeerJSTransport();
-      peerTransport = pt;
-      pt.onStateChange((state, d) => {
-        if (state === 'connected') {
-          clearReconnectTimers();
-          activeModal = null;
-          const me = progress.getActiveP1();
-          if (meta.role === 'host') session.reattachHost(pt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
-          else session.reattachGuest(pt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
-          showToast('¡Compañero reconectado!');
-        } else if (state === 'disconnected' && session.getMode() !== 'menu' && !intentionalDisconnect) {
-          startReconnectWindow(d || 'Se perdió la conexión.');
-        }
-      });
-      if (meta.role === 'host') pt.host(0, meta.code);
-      else pt.join(meta.code);
-    };
-    attemptPeer();
-    if (meta.role === 'guest') {
-      reconnectRetryTimer = window.setInterval(attemptPeer, 2500);
-    }
-  } else {
-    const attemptNearby = () => {
-      if (nearbyTransport) nearbyTransport.disconnect();
-      const nt = new NearbyTransport();
-      nearbyTransport = nt;
-      nt.onEndpointsChange((eps) => {
-        if (meta.role === 'guest') {
-          const match = eps.find((e) => e.endpointName === meta.hostName) ?? eps[0];
-          if (match) void nt.connectTo(match.endpointId, progress.getActiveP1().name);
-        }
-      });
-      nt.onStateChange((state, d) => {
-        if (state === 'connected') {
-          clearReconnectTimers();
-          activeModal = null;
-          const me = progress.getActiveP1();
-          if (meta.role === 'host') session.reattachHost(nt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
-          else session.reattachGuest(nt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
-          showToast('¡Compañero reconectado!');
-        } else if (state === 'disconnected' && session.getMode() !== 'menu' && !intentionalDisconnect) {
-          startReconnectWindow(d || 'Se perdió la conexión cercana.');
-        }
-      });
-      if (meta.role === 'host') void nt.host(meta.hostName);
-      else void nt.discover();
-    };
-    attemptNearby();
-  }
-
-  reconnectTimer = window.setInterval(() => {
-    const left = Math.max(0, Math.ceil((reconnectDeadlineMs - Date.now()) / 1000));
-    if (left <= 0) {
-      stopActiveTransports();
-      activeModal = null;
-      session.returnToMenu(progress.getActiveP1().unlockedLevel);
-      menuScreen = 'options';
-      showToast('Se agotó el tiempo de reconexión (15 s).', 4000);
-      return;
-    }
-    if (activeModal?.type === 'reconnecting') {
-      activeModal = { ...activeModal, secondsLeft: left };
-      renderUI();
-    }
-  }, 1000);
+  nearbyTransport?.disconnect();
+  const nt = new NearbyTransport();
+  nearbyTransport = nt;
+  let requested = false;
+  nt.onEndpointsChange((eps) => {
+    const match = eps.find((e) => e.endpointName === meta.hostName) ?? eps[0];
+    if (meta.role !== 'guest' || !match || requested) return;
+    requested = true;
+    void nt.connectTo(match.endpointId, progress.getActiveP1().name);
+  });
+  nt.onStateChange((state, detail) => {
+    if (state === 'connected') enterNetGame(nt, meta, '');
+    else if (state === 'error') reconnector.attemptFailed();
+    else if (state === 'disconnected') startReconnectWindow(detail || 'Se perdió la conexión cercana.');
+  });
+  if (meta.role === 'host') void nt.host(meta.hostName);
+  else void nt.discover();
 }
 
 function openOnlineHost(): void {
   stopActiveTransports();
-  intentionalDisconnect = false;
-  initialProgressSynced = false;
   const pt = new PeerJSTransport();
   peerTransport = pt;
   activeModal = { type: 'online-host', code: '----', status: 'Generando sala...', isError: false };
@@ -301,12 +301,7 @@ function openOnlineHost(): void {
       };
       renderUI();
     } else if (state === 'connected') {
-      activeModal = null;
-      const p1 = progress.getActiveP1();
-      remoteUnlockedLevel = p1.unlockedLevel;
-      lastNetMeta = { kind: 'peerjs', role: 'host', code: pt.getRoomCode() };
-      session.startHost(pt, p1.unlockedLevel, { unlockedLevel: p1.unlockedLevel, playerName: p1.name });
-      showToast(`Jugador 2 conectado (sala ${pt.getRoomCode()})`);
+      enterNetGame(pt, { kind: 'peerjs', role: 'host', room: pt.getRoom() }, `Jugador 2 conectado (sala ${pt.getRoomCode()})`);
     } else if (state === 'error') {
       activeModal = {
         type: 'online-host',
@@ -315,7 +310,7 @@ function openOnlineHost(): void {
         isError: true,
       };
       renderUI();
-    } else if (state === 'disconnected' && session.getMode() !== 'menu') {
+    } else if (state === 'disconnected') {
       startReconnectWindow(detail || 'Se desconectó el Jugador 2.');
     }
   });
@@ -335,7 +330,6 @@ function openOnlineJoin(): void {
 
 function connectOnlineJoin(rawCode: string): void {
   stopActiveTransports();
-  intentionalDisconnect = false;
   const pt = new PeerJSTransport();
   peerTransport = pt;
   activeModal = {
@@ -352,11 +346,7 @@ function connectOnlineJoin(rawCode: string): void {
         renderUI();
       }
     } else if (state === 'connected') {
-      activeModal = null;
-      const me = progress.getActiveP1();
-      lastNetMeta = { kind: 'peerjs', role: 'guest', code: pt.getRoomCode() };
-      session.startGuest(pt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
-      showToast(`Conectado a sala ${pt.getRoomCode()}`);
+      enterNetGame(pt, { kind: 'peerjs', role: 'guest', room: pt.getRoom() }, `Conectado a sala ${pt.getRoomCode()}`);
     } else if (state === 'error') {
       activeModal = {
         type: 'online-join',
@@ -365,7 +355,7 @@ function connectOnlineJoin(rawCode: string): void {
         isError: true,
       };
       renderUI();
-    } else if (state === 'disconnected' && session.getMode() !== 'menu') {
+    } else if (state === 'disconnected') {
       startReconnectWindow(detail || 'El Anfitrión cerró la sala.');
     }
   });
@@ -402,8 +392,6 @@ function openNearbyModal(): void {
 
 function startNearbyHost(hostName: string): void {
   stopActiveTransports();
-  intentionalDisconnect = false;
-  initialProgressSynced = false;
   const nt = new NearbyTransport();
   nearbyTransport = nt;
   const cleanName = hostName.trim() || progress.getActiveP1().name || 'Anfitrión';
@@ -417,6 +405,7 @@ function startNearbyHost(hostName: string): void {
   renderUI();
 
   nt.onStateChange((state, detail) => {
+    if (state === 'error' && isPlayingOnline()) return; // Un corte real llega como 'disconnected'
     if (state === 'hosting') {
       activeModal = {
         type: 'nearby',
@@ -427,12 +416,7 @@ function startNearbyHost(hostName: string): void {
       };
       renderUI();
     } else if (state === 'connected') {
-      activeModal = null;
-      const p1 = progress.getActiveP1();
-      remoteUnlockedLevel = p1.unlockedLevel;
-      lastNetMeta = { kind: 'nearby', role: 'host', hostName: cleanName };
-      session.startHost(nt, p1.unlockedLevel, { unlockedLevel: p1.unlockedLevel, playerName: p1.name });
-      showToast(`Conectado sin cobertura con ${detail || 'Jugador 2'}`);
+      enterNetGame(nt, { kind: 'nearby', role: 'host', hostName: cleanName }, `Conectado sin cobertura con ${detail || 'Jugador 2'}`);
     } else if (state === 'error') {
       activeModal = {
         type: 'nearby',
@@ -443,7 +427,7 @@ function startNearbyHost(hostName: string): void {
         endpoints: [],
       };
       renderUI();
-    } else if (state === 'disconnected' && session.getMode() !== 'menu') {
+    } else if (state === 'disconnected') {
       startReconnectWindow(detail || 'Conexión cercana perdida.');
     }
   });
@@ -453,7 +437,6 @@ function startNearbyHost(hostName: string): void {
 
 function startNearbyDiscover(): void {
   stopActiveTransports();
-  intentionalDisconnect = false;
   const nt = new NearbyTransport();
   nearbyTransport = nt;
   activeModal = {
@@ -481,11 +464,7 @@ function startNearbyDiscover(): void {
 
   nt.onStateChange((state, detail) => {
     if (state === 'connected') {
-      activeModal = null;
-      const me = progress.getActiveP1();
-      lastNetMeta = { kind: 'nearby', role: 'guest', hostName: detail || '' };
-      session.startGuest(nt, { unlockedLevel: me.unlockedLevel, playerName: me.name });
-      showToast(`Conectado sin cobertura con ${detail || 'Anfitrión'}`);
+      enterNetGame(nt, { kind: 'nearby', role: 'guest', hostName: detail || '' }, `Conectado sin cobertura con ${detail || 'Anfitrión'}`);
     } else if (state === 'error') {
       if (activeModal?.type === 'nearby') {
         activeModal = {
@@ -495,7 +474,7 @@ function startNearbyDiscover(): void {
         };
         renderUI();
       }
-    } else if (state === 'disconnected' && session.getMode() !== 'menu') {
+    } else if (state === 'disconnected') {
       startReconnectWindow(detail || 'Conexión cercana perdida.');
     }
   });
@@ -672,6 +651,126 @@ function renderOptionsScreen(): string {
   `;
 }
 
+function renderStars(profile: PlayerProfile, levelId: number): string {
+  const st = progress.getStars(profile, levelId, getParSeconds(levelId));
+  const star = (on: boolean, label: string) => `<span class="star ${on ? 'on' : ''}" title="${label}">★</span>`;
+  return `<span class="stars">${star(st.completed, 'Superado')}${star(st.noDeaths, 'Sin morir')}${star(st.fast, 'Rápido')}</span>`;
+}
+
+function countStars(profile: PlayerProfile, fromLevel: number, toLevel: number): number {
+  let n = 0;
+  for (let id = fromLevel; id <= toLevel; id++) {
+    const st = progress.getStars(profile, id, getParSeconds(id));
+    n += Number(st.completed) + Number(st.noDeaths) + Number(st.fast);
+  }
+  return n;
+}
+
+function formatSeconds(s: number): string {
+  return `${s.toFixed(1).replace('.', ',')} s`;
+}
+
+function formatDuration(s: number): string {
+  const total = Math.round(s);
+  return total < 60 ? `${total} s` : `${Math.floor(total / 60)} min ${total % 60} s`;
+}
+
+/** Las tres estrellas del nivel, con lo que falta por conseguir a la vista. */
+function renderWinStars(): string {
+  const levelId = hudState.levelId;
+  const par = getParSeconds(levelId);
+  const st = progress.getStars(progress.getActiveP1(), levelId, par);
+  const time = lastWin?.levelId === levelId && lastWin.timeS !== undefined ? formatSeconds(lastWin.timeS) : null;
+  const goal = (on: boolean, label: string) =>
+    `<span class="star-goal ${on ? 'on' : ''}"><span class="star ${on ? 'on' : ''}">★</span>${label}</span>`;
+  return `
+    <div class="star-goals">
+      ${goal(st.completed, 'Superado')}
+      ${goal(st.noDeaths, 'Sin morir')}
+      ${goal(st.fast, `En ${par} s${time ? ` (ahora ${time})` : ''}`)}
+    </div>
+  `;
+}
+
+function getStatsRows(profile: PlayerProfile): Array<{ id: number; deaths: number; timeS: number; wins: number }> {
+  return Object.entries(profile.stats)
+    .map(([id, st]) => ({ id: Number(id), ...st }))
+    .sort((a, b) => a.id - b.id);
+}
+
+function statsAsText(profile: PlayerProfile): string {
+  const lines = getStatsRows(profile).map((r) => {
+    const best = profile.bestTimeS[String(r.id)];
+    const record = best === undefined ? '' : `, mejor tiempo ${formatSeconds(best)} (objetivo ${getParSeconds(r.id)} s)`;
+    return `Nivel ${r.id}: ${r.deaths} muertes, ${formatDuration(r.timeS)}, superado ${r.wins} veces${record}`;
+  });
+  return [`Level Devil Coop v${APP_CONFIG.appVersion} · ${profile.name}`, ...lines].join('\n');
+}
+
+function renderStatsModal(from: 'options' | 'playing'): string {
+  const p1 = progress.getActiveP1();
+  const rows = getStatsRows(p1);
+  const deaths = rows.reduce((n, r) => n + r.deaths, 0);
+  const timeS = rows.reduce((n, r) => n + r.timeS, 0);
+  const table = rows
+    .map((r) => {
+      const best = p1.bestTimeS[String(r.id)];
+      return `
+        <tr>
+          <td>${r.id}</td>
+          <td>${renderStars(p1, r.id)}</td>
+          <td>${r.deaths}</td>
+          <td>${formatDuration(r.timeS)}</td>
+          <td>${r.wins}</td>
+          <td>${best === undefined ? '—' : formatSeconds(best)} / ${getParSeconds(r.id)} s</td>
+        </tr>
+      `;
+    })
+    .join('');
+  return `
+    <div class="overlay-backdrop">
+      <div class="modal-card wide">
+        <div class="title-row">
+          <div>
+            <h2>Estadísticas de ${escapeHtml(p1.name)}</h2>
+            <p class="modal-text">Muertes: ${deaths} · Tiempo de juego: ${formatDuration(timeS)}. Se guardan solo en este móvil.</p>
+          </div>
+          <div style="display:flex;gap:6px;">
+            ${rows.length > 0 ? `<button class="btn btn-primary" data-action="stats-copy">Copiar</button>` : ''}
+            <button class="btn btn-secondary" data-action="back-themes" data-from="${from}">Volver</button>
+          </div>
+        </div>
+        ${
+          rows.length > 0
+            ? `<div class="stats-scroll"><table class="stats-table">
+                <thead><tr><th>Nivel</th><th>Estrellas</th><th>Muertes</th><th>Tiempo total</th><th>Superado</th><th>Mejor / objetivo</th></tr></thead>
+                <tbody>${table}</tbody>
+              </table></div>`
+            : '<p class="modal-text">Todavía no hay datos: se apuntan solos al jugar.</p>'
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderVersionModal(remote: string | null): string {
+  const mine = APP_CONFIG.appVersion;
+  const mineIsOlder = remote !== null && compareSemVer(mine, remote) < 0;
+  return `
+    <div class="overlay-backdrop">
+      <div class="modal-card">
+        <h2>Lleváis versiones distintas</h2>
+        <p class="modal-text">Este móvil: <strong>v${escapeHtml(mine)}</strong> · ${escapeHtml(remotePlayerName)}: <strong>${remote === null ? 'v1.3.1 o anterior' : `v${escapeHtml(remote)}`}</strong></p>
+        <div class="status-banner warn">Podríais ver niveles diferentes o jugar con tirones. Hay que actualizar ${mineIsOlder ? 'este móvil' : 'el otro móvil'}: Opciones de juego → Buscar actualizaciones.</div>
+        <div class="row-actions">
+          <button class="btn btn-secondary" data-action="go-options">Salir para actualizar</button>
+          <button class="btn btn-primary" data-action="close-modal-resume">Jugar igualmente</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderHud(): string {
   const modeLabel =
     hudState.mode === 'host'
@@ -708,6 +807,7 @@ function renderHud(): string {
       <div class="win-banner">
         <h2>¡NIVEL COMPLETADO!</h2>
         <p>${escapeHtml(hudState.levelName)} · Muertes: <strong>${hudState.deaths}</strong></p>
+        ${hudState.customLevel ? '' : renderWinStars()}
         <div class="row-actions" style="justify-content:center;">
           ${
             hudState.customLevel
@@ -779,7 +879,7 @@ function renderThemesModal(from: 'options' | 'playing'): string {
         </div>
         <div class="theme-card-desc">${escapeHtml(theme.trapsLabel)}</div>
         <div class="theme-card-meta">
-          <span>${doneCount} / 40 completados</span>
+          <span>${doneCount} / 40 · <span class="star on">★</span> ${countStars(p1, theme.startLevel, theme.endLevel)} / 120</span>
           <span>${unlocked ? 'Entrar →' : `🔒 Requiere Nv. ${theme.startLevel}`}</span>
         </div>
       </button>
@@ -797,7 +897,10 @@ function renderThemesModal(from: 'options' | 'playing'): string {
               ${hudState.mode === 'host' || hudState.mode === 'guest' ? ` (con ${escapeHtml(remotePlayerName)})` : ''}
             </p>
           </div>
-          <button class="btn btn-secondary" data-action="${from === 'playing' ? 'back-hamburger' : 'close-modal'}">Volver</button>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-secondary" data-action="open-stats" data-from="${from}">Estadísticas</button>
+            <button class="btn btn-secondary" data-action="${from === 'playing' ? 'back-hamburger' : 'close-modal'}">Volver</button>
+          </div>
         </div>
         <div class="themes-grid">${cards}</div>
       </div>
@@ -818,9 +921,8 @@ function renderLevelsGridModal(themeId: ThemeId, from: 'options' | 'playing'): s
       const unlocked = progress.isLevelUnlocked(lvl.id, maxUnlocked);
       const completed = p1.completed[String(lvl.id)] === true;
       const isFrontier = unlocked && !completed && lvl.id === maxUnlocked;
-      const best = p1.bestDeaths[String(lvl.id)];
       const cls = !unlocked ? 'locked' : completed ? 'done' : isFrontier ? 'current' : '';
-      const sub = !unlocked ? '🔒' : completed ? `✓ ${best ?? 0}☠` : isFrontier ? 'ACTUAL' : '';
+      const sub = !unlocked ? '🔒' : completed ? renderStars(p1, lvl.id) : isFrontier ? 'ACTUAL' : '';
       return `
         <button
           class="level-box ${cls}"
@@ -842,7 +944,7 @@ function renderLevelsGridModal(themeId: ThemeId, from: 'options' | 'playing'): s
         <div class="title-row">
           <div>
             <h2>${theme.icon} ${escapeHtml(theme.name)} (${theme.startLevel}–${theme.endLevel})</h2>
-            <p class="modal-text">${isGuest ? 'Solo el Anfitrión selecciona nivel.' : 'Las cajitas bloqueadas se abren al superar el nivel anterior.'}</p>
+            <p class="modal-text">${isGuest ? 'Solo el Anfitrión selecciona nivel.' : '★ superarlo · ★ sin morir · ★ dentro del tiempo objetivo'}</p>
           </div>
           <button class="btn btn-secondary" data-action="back-themes" data-from="${from}">← Temáticas</button>
         </div>
@@ -916,6 +1018,9 @@ function renderModal(): string {
   if (activeModal.type === 'levels-themes') return renderThemesModal(activeModal.from);
   if (activeModal.type === 'levels-grid') return renderLevelsGridModal(activeModal.themeId, activeModal.from);
   if (activeModal.type === 'editor') return renderEditorModal();
+
+  if (activeModal.type === 'version') return renderVersionModal(activeModal.remote);
+  if (activeModal.type === 'stats') return renderStatsModal(activeModal.from);
 
   if (activeModal.type === 'reconnecting') {
     return `
@@ -1215,6 +1320,16 @@ uiRoot.addEventListener('click', (e) => {
       renderUI();
       break;
     }
+    case 'open-stats':
+      activeModal = { type: 'stats', from: (target.dataset.from as 'options' | 'playing') || 'options' };
+      renderUI();
+      break;
+    case 'stats-copy':
+      void navigator.clipboard?.writeText(statsAsText(progress.getActiveP1())).then(
+        () => showToast('Estadísticas copiadas'),
+        () => showToast('No se pudo acceder al portapapeles')
+      );
+      break;
     case 'open-editor':
       session.setPaused(true, false);
       activeModal = { type: 'editor' };
@@ -1450,6 +1565,10 @@ function handleResize(): void {
   touch.setViewport(width, height);
 }
 
+// Al salir de la app el sistema puede cerrarla sin más aviso: no perder lo jugado
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && session.getMode() !== 'menu') session.reportPlayed();
+});
 window.addEventListener('resize', handleResize);
 handleResize();
 keyboard.attach();
