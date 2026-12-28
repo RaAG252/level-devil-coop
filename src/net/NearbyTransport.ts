@@ -54,6 +54,7 @@ export class NearbyTransport implements GameTransport {
   private readonly endpoints = new Map<string, NearbyEndpoint>();
   private handles: PluginListenerHandle[] = [];
   private listenersReady = false;
+  private closed = false;
 
   public onMessage(handler: (line: string) => void): void {
     this.messageHandler = handler;
@@ -79,6 +80,7 @@ export class NearbyTransport implements GameTransport {
     if (this.listenersReady || !isNearbyNativeAvailable()) return;
     this.listenersReady = true;
 
+    // El plugin nativo es único y avisa a todos los oyentes: los de un transporte cerrado se retiran
     this.handles.push(
       await CoopNearby.addListener('endpointFound', (ep) => {
         this.endpoints.set(ep.endpointId, ep);
@@ -107,6 +109,7 @@ export class NearbyTransport implements GameTransport {
         this.stateHandler?.('error', message || 'Error de Google Nearby Connections.');
       })
     );
+    if (this.closed) this.removeListeners();
   }
 
   public async host(hostName: string): Promise<void> {
@@ -121,6 +124,7 @@ export class NearbyTransport implements GameTransport {
     try {
       await this.ensureListeners();
       const perm = await CoopNearby.requestNearbyPermissions();
+      if (this.closed) return;
       if (!perm.granted) {
         this.stateHandler?.(
           'error',
@@ -149,6 +153,7 @@ export class NearbyTransport implements GameTransport {
     try {
       await this.ensureListeners();
       const perm = await CoopNearby.requestNearbyPermissions();
+      if (this.closed) return;
       if (!perm.granted) {
         this.stateHandler?.(
           'error',
@@ -185,21 +190,23 @@ export class NearbyTransport implements GameTransport {
     this.send(message);
   }
 
+  /** Definitivo: para volver a conectar se crea otro transporte. */
   public disconnect(): void {
+    this.closed = true;
     this.endpoints.clear();
     this.emitEndpoints();
     this.framer.reset();
+    this.removeListeners();
     if (isNearbyNativeAvailable()) {
       void CoopNearby.disconnect().catch(() => {});
     }
     this.stateHandler?.('idle');
+    this.stateHandler = null;
+    this.messageHandler = null;
+    this.endpointsHandler = null;
   }
 
-  public async dispose(): Promise<void> {
-    for (const h of this.handles) {
-      await h.remove();
-    }
-    this.handles = [];
-    this.listenersReady = false;
+  private removeListeners(): void {
+    for (const h of this.handles.splice(0)) void h.remove();
   }
 }

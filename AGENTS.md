@@ -37,6 +37,8 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 - **Condiciones soportadas:** `onZoneEnter`, `onButtonPress`, `onButtonRelease`, `onBothNearGoal`, `onJumpCount`, `onPlayersStacked`, `onPlayerSeparated`.
 - **Acciones soportadas:** `removeTiles`, `spawnTiles`, `spawnSpikes`, `moveGoal`, `invertControls`, `fakeFloor`, `gravityFlip`, `swapPlayers`, `setWind`.
 - **Progreso secuencial por jugador (`src/storage/ProgressStore.ts`):** los perfiles se persisten en `localStorage` con backup/restauración JSON; ningún nivel `N` es accesible sin haber completado `N - 1`. Al conectar 2 teléfonos, ambos arrancan en el avance más retrasado `Math.min(hostUnlocked, guestUnlocked)` y ambos guardan localmente cada nivel completado.
+- **Estrellas:** superar el nivel, superarlo sin morir y hacerlo dentro del tiempo objetivo (`src/levels/par-times.json`, generado a partir de las soluciones por `scripts/levelgen/par.ts`). Se calculan de los récords guardados y pueden ganarse en intentos distintos.
+- **Estadísticas por nivel:** muertes, tiempo jugado y veces superado, sumando los intentos abandonados. Solo se guardan en el dispositivo; no se envían a ningún servicio.
 - **Cero spoilers tras el tutorial:** solo los niveles `1–3` tienen `subtitle` breve; del nivel `4` al `200` está **prohibido** poner pistas o carteles de aviso (`CONTROLES INVERTIDOS`, `VIENTO`, `GRAVEDAD`, etc.) en el lienzo.
 - **Flujo de pantallas obligatorio:** Portada (`Jugar`) → Opciones de juego → Partida con HUD limpio (botón `☰`, pings cooperativos `1/2/3`, sin selector directo de nivel) → `Niveles` → Temáticas (5) → Cajitas (40 por temática).
 - **Niveles generados, no editados a mano:** `npm run generate-levels` escribe los cinco JSON y `scripts/level-solutions.json`. Para cambiar niveles se toca `scripts/levelgen/` (`obstacles.ts` obstáculos, `layouts.ts` recorridos, `select.ts` selección y curva de dificultad, `tutorial.ts` niveles 1–3) y se regenera; el resultado es siempre el mismo.
@@ -58,8 +60,13 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
   - Invitado → Host (al cambiar input y a `30 Hz`): `I|<left>|<right>|<jump>|<primerTick>|<inputs sin confirmar, un dígito por tick>\n`. El Host aplica uno por tick (`InputQueue.ts`).
   - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>|<tick>|...\n` seguido del resto del estado de la simulación (`encodeSnapshot`). Los campos nuevos se añaden al final: la v1.3.0 y anteriores ignoran lo que no conocen, y con ellas el Invitado solo interpola.
   - Ambos van por `sendFast` (pueden perderse o desordenarse); los eventos, por `send` (garantizado).
-  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>|<jugador>|<x>|<y>\n`, `E|WIN\n`, `E|RST\n`, `E|PRG|<unlockedLevel>|<name>\n`.
+  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>|<jugador>|<x>|<y>\n`, `E|WIN|<ticks>\n`, `E|VER|<version>\n`, `E|RST\n`, `E|PRG|<unlockedLevel>|<name>\n`.
 - **Online (`PeerJSTransport.ts`):** WebRTC DataChannel vía PeerJS con código corto de 4 letras (`ldcoop-` como prefijo interno), más un segundo canal sin reenvíos para `sendFast`.
+- **Versiones:** cada móvil envía `E|VER` siempre antes de `E|PRG`. Si llega `PRG` sin `VER`, el otro lleva la v1.3.1 o anterior. Si no coinciden, se pausa y se avisa, pero se puede jugar.
+- **Reconexión (`Reconnector.ts`, `startReconnectWindow` en `main.ts`):** 120 s con un plazo único que ningún fallo alarga. El corte se detecta por el cierre del canal o por 6,5 s sin recibir nada (`onLinkSilent`), porque WebRTC puede tardar medio minuto en avisar.
+  - La sala se reabre con el mismo código **y el mismo token** (`PeerRoom`): tras un corte el servidor sigue dando el código por ocupado y sin el token lo rechaza.
+  - Cada intento usa un transporte nuevo; los avisos de un transporte ya cerrado no deben llegar a la partida.
+  - Al volver, el Host repite `E|WIN` si el nivel estaba ganado, por si el corte se lo llevó.
 - **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI.
 - **Pruebas de red:** `npm run verify` juega los 200 niveles con retraso simulado (`scripts/verify-net.ts`). Probar con dos pestañas en el mismo ordenador no sirve: no hay retraso.
 
@@ -72,4 +79,4 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
   - Comprobación silenciosa al arrancar (solo si `navigator.onLine`, timeout `4 s`, sin bloquear el menú) y manual mediante botón `"Buscar actualizaciones"`.
   - Comparación SemVer real contra `releases/latest` de GitHub.
   - Descarga con eventos `downloadProgress` (`0–100 %`), permiso `REQUEST_INSTALL_PACKAGES` y fallback automático a `ACTION_MANAGE_UNKNOWN_APP_SOURCES` o navegador.
-- **CI/CD:** `.github/workflows/release-apk.yml` publica `level-devil-coop-v<VERSION>.apk` en cada tag `v*.*.*` o `workflow_dispatch`, firmando con release keystore si los 4 secretos existen o compilando `assembleDebug` como respaldo.
+- **CI/CD:** `.github/workflows/release-apk.yml` publica `level-devil-coop-v<VERSION>.apk` en cada tag `v*.*.*` o `workflow_dispatch`, firmando con release keystore si los 4 secretos existen o compilando `assembleDebug` como respaldo. Antes ejecuta `npm run verify`: si falla, no se publica nada.

@@ -6,12 +6,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { mock } from 'node:test';
 import { FIXED_DT, PhysicsSim } from '../src/engine/PhysicsSim.ts';
 import { GuestPredictor } from '../src/game/GuestPredictor.ts';
 import { emptyInput, inputFromBits, type InputState } from '../src/input/InputTypes.ts';
 import { GRID_COLS, GRID_ROWS, type LevelDefinition } from '../src/levels/LevelSchema.ts';
 import { encodeInput, encodeSnapshot, parseMessage } from '../src/net/GameTransport.ts';
 import { InputQueue } from '../src/net/InputQueue.ts';
+import { Reconnector } from '../src/net/Reconnector.ts';
 import { decodeRecording } from './levelgen/solver.ts';
 
 interface Net {
@@ -146,3 +148,31 @@ assert.equal(jumps, 8, 'Al acortar la cola no se puede perder ningún salto');
 queue.push(3, [4]);
 assert.equal(queue.next().jump, false, 'Un input repetido o atrasado se ignora');
 console.log('✓ Cola de inputs: recupera el ritmo tras un corte sin perder saltos');
+
+// 4. Tras un corte se insiste hasta agotar el plazo, y un intento fallido no lo alarga.
+mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+const attempts: number[] = [];
+let gaveUpAt = -1;
+const reconnector: Reconnector = new Reconnector({
+  windowMs: 20_000,
+  retryMs: 1500,
+  attempt: () => {
+    attempts.push(Date.now());
+    reconnector.attemptFailed();
+    reconnector.attemptFailed(); // Nearby avisa dos veces del mismo fallo
+  },
+  onTick: () => {},
+  onGiveUp: () => (gaveUpAt = Date.now()),
+});
+reconnector.start();
+reconnector.start();
+for (let i = 0; i < 400; i++) mock.timers.tick(100);
+assert.deepEqual(attempts, Array.from({ length: 14 }, (_, i) => i * 1500), 'Un intento cada 1,5 s, sin solaparse');
+assert.equal(gaveUpAt, 20_000, 'El plazo no se alarga con cada fallo');
+reconnector.start();
+reconnector.stop();
+const before = attempts.length;
+mock.timers.tick(60_000);
+assert.equal(attempts.length, before, 'Tras reconectar no quedan reintentos pendientes');
+mock.timers.reset();
+console.log('✓ Reconexión: insiste cada 1,5 s dentro de un plazo único');

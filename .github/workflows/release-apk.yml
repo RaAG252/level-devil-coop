@@ -22,10 +22,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Setup JDK 17 (Temurin)
@@ -78,6 +78,10 @@ jobs:
           sed -i -E "s/versionCode [0-9]+/versionCode ${VERSION_CODE}/" android/app/build.gradle
           sed -i -E "s/versionName \"[^\"]+\"/versionName \"${VERSION}\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
+
+      # Si algo falla aquí (niveles, física, protocolo, red...), no se compila ni se publica nada
+      - name: Verify game
+        run: npm run verify
 
       - name: Build web app and sync Capacitor Android
         run: |
