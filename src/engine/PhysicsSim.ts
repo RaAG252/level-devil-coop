@@ -13,7 +13,7 @@ import {
   type TileChar,
 } from '../levels/LevelSchema.ts';
 import type { InputState } from '../input/InputTypes.ts';
-import { deriveLevelState, evaluateTriggers, type DerivedLevelState } from './TriggerEngine.ts';
+import { deriveLevelState, evaluateTriggers, type DerivedLevelState, type PlayerBox } from './TriggerEngine.ts';
 
 export const FIXED_DT = 1 / 60;
 export const PLAYER_WIDTH = 22;
@@ -57,6 +57,45 @@ export type SimEvent =
   | { type: 'respawn' }
   | { type: 'goalEnter'; playerId: 0 | 1 }
   | { type: 'win' };
+
+/** Estado de un jugador que viaja en cada snapshot (sin el squash, que es solo visual). */
+export interface PlayerNetState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: -1 | 1;
+  grounded: boolean;
+  onIce: boolean;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  prevJump: boolean;
+  alive: boolean;
+}
+
+/** Todo lo que el Invitado necesita para continuar la simulación del Host desde un tick. */
+export interface SimNetState {
+  tick: number;
+  phase: GamePhase;
+  deaths: number;
+  trapBitmask: number;
+  players: [PlayerNetState, PlayerNetState];
+  jumpCount: number;
+  jumpTicks: number[];
+  pendingDelays: Record<number, number>;
+  /** Un bit por botón, en el orden de `level.buttons`. */
+  pressedBits: number;
+  wasPressedBits: number;
+}
+
+export interface PredictOptions {
+  /**
+   * Última posición de P1 confirmada por el Host. Las trampas y botones solo reaccionan a
+   * ella, no a dónde se supone que está P1 ahora: así una suposición errónea sobre el
+   * compañero nunca dispara una trampa que el Host no ha disparado.
+   */
+  confirmedP1: PlayerBox | null;
+}
 
 export class PhysicsSim {
   public level: LevelDefinition;
@@ -108,6 +147,65 @@ export class PhysicsSim {
     ];
   }
 
+  public exportNetState(): SimNetState {
+    let window = 0;
+    for (const tr of this.level.triggers) {
+      if (tr.condition.type === 'onJumpCount') {
+        window = Math.max(window, tr.condition.simultaneousWindowTicks ?? 0);
+      }
+    }
+    let pressedBits = 0;
+    let wasPressedBits = 0;
+    (this.level.buttons ?? []).forEach((btn, i) => {
+      if (this.buttonPressed[btn.id]) pressedBits |= 1 << i;
+      if (this.buttonWasPressed[btn.id]) wasPressedBits |= 1 << i;
+    });
+    return {
+      tick: this.currentTick,
+      phase: this.phase,
+      deaths: this.deaths,
+      trapBitmask: this.trapBitmask,
+      players: this.players,
+      jumpCount: this.jumpCount,
+      jumpTicks: window > 0 ? this.jumpTicks.filter((t) => t >= this.currentTick - window) : [],
+      pendingDelays: this.pendingDelays,
+      pressedBits,
+      wasPressedBits,
+    };
+  }
+
+  public importNetState(st: SimNetState): void {
+    if (st.trapBitmask !== this.trapBitmask) {
+      this.trapBitmask = st.trapBitmask;
+      this.derived = deriveLevelState(this.level, st.trapBitmask);
+    }
+    this.currentTick = st.tick;
+    this.phase = st.phase;
+    this.deaths = st.deaths;
+    this.jumpCount = st.jumpCount;
+    this.jumpTicks = st.jumpTicks.slice();
+    this.pendingDelays = { ...st.pendingDelays };
+    (this.level.buttons ?? []).forEach((btn, i) => {
+      this.buttonPressed[btn.id] = (st.pressedBits & (1 << i)) !== 0;
+      this.buttonWasPressed[btn.id] = (st.wasPressedBits & (1 << i)) !== 0;
+    });
+    for (let i = 0; i < 2; i++) {
+      const src = st.players[i];
+      const p = this.players[i];
+      p.x = src.x;
+      p.y = src.y;
+      p.vx = src.vx;
+      p.vy = src.vy;
+      p.facing = src.facing;
+      p.grounded = src.grounded;
+      p.onIce = src.onIce;
+      p.coyoteTimer = src.coyoteTimer;
+      p.jumpBufferTimer = src.jumpBufferTimer;
+      p.prevJump = src.prevJump;
+      p.alive = src.alive;
+    }
+  }
+
   private resetButtons(): void {
     this.buttonPressed = {};
     this.buttonWasPressed = {};
@@ -139,7 +237,11 @@ export class PhysicsSim {
     };
   }
 
-  public step(rawP1: InputState, rawP2: InputState, dt: number = FIXED_DT): SimEvent[] {
+  /**
+   * Avanza un tick. Con `predict` (solo en el Invitado) se adelanta lo que hará el Host sin
+   * decidir por él: ni la muerte de P1 ni la victoria se dan por hechas.
+   */
+  public step(rawP1: InputState, rawP2: InputState, dt: number = FIXED_DT, predict?: PredictOptions): SimEvent[] {
     const events: SimEvent[] = [];
 
     if (this.phase === 'won') {
@@ -354,12 +456,13 @@ export class PhysicsSim {
     }
 
     // 6. Botones y evaluación declarativa de triggers (con retardo delayTicks)
+    const triggerP1: PlayerBox = predict?.confirmedP1 ?? this.players[0];
     for (const btn of this.level.buttons ?? []) {
       const bx = btn.col * TILE_SIZE;
       const by = btn.row * TILE_SIZE + TILE_SIZE - 14;
       const bw = TILE_SIZE;
       const bh = 14;
-      const pressedNow = this.players.some(
+      const pressedNow = [triggerP1, this.players[1]].some(
         (p) => p.x < bx + bw && p.x + p.w > bx && p.y < by + bh && p.y + p.h > by
       );
       if (pressedNow !== this.buttonPressed[btn.id]) {
@@ -375,7 +478,7 @@ export class PhysicsSim {
     const nextMask = evaluateTriggers({
       level: this.level,
       trapBitmask: prevMask,
-      players: [this.players[0], this.players[1]],
+      players: [triggerP1, this.players[1]],
       buttonPressed: this.buttonPressed,
       buttonWasPressed: this.buttonWasPressed,
       playersStacked: anyStacked,
@@ -399,6 +502,8 @@ export class PhysicsSim {
             this.players[0].y = this.players[1].y;
             this.players[1].x = tmpX;
             this.players[1].y = tmpY;
+            // La posición confirmada de P1 era la de antes del intercambio
+            if (predict) predict.confirmedP1 = null;
           }
         }
       }
@@ -406,7 +511,7 @@ export class PhysicsSim {
     }
 
     // 7. Detección de muerte (pinchos, sierras, láseres o caída/subida fuera del mapa)
-    for (let i = 0; i < 2; i++) {
+    for (let i = predict ? 1 : 0; i < 2; i++) {
       const p = this.players[i];
       if (
         p.y > WORLD_HEIGHT + 24 ||
@@ -443,7 +548,7 @@ export class PhysicsSim {
       }
     }
 
-    if (this.players[0].inGoal && this.players[1].inGoal) {
+    if (!predict && this.players[0].inGoal && this.players[1].inGoal) {
       this.phase = 'won';
       events.push({ type: 'win' });
     }

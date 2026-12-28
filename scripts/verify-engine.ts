@@ -242,11 +242,17 @@ console.log('✓ ProgressStore secuencial, regla 2 móviles (50 vs 30 → 30) y 
 
 // 5. Verificar protocolo compacto extendido (S|...|tick, E|PRG|, E|PAU|, E|PIN|, P|PING)
 const framer = new LineFramer();
+simMech.players[0].x = 120.4;
+simMech.trapBitmask = 5;
+const netState = structuredClone(simMech.exportNetState());
+netState.pendingDelays = { 1: 4 };
+netState.jumpTicks = [3, 9];
+const link = { serial: 9, run: 2, levelId: 42, ackSeq: 77, p1Input: { left: false, right: true, jump: false } };
 const stream =
   encodeInput({ left: true, right: false, jump: true }) +
-  encodeSnapshot(120.4, 340.5, 180.0, 340.5, 5, 420) +
+  encodeSnapshot(netState, link) +
   encodeLevelEvent(42) +
-  encodeDieEvent(7) +
+  encodeDieEvent(7, 1, 120.5, 300) +
   encodeWinEvent() +
   encodeResetEvent() +
   encodeProgressEvent(15, 'Mateo') +
@@ -256,13 +262,29 @@ const stream =
   encodeHeartbeat('PONG');
 const lines = [...framer.push(stream.slice(0, 14)), ...framer.push(stream.slice(14))];
 assert.equal(lines.length, 11);
-assert.deepEqual(parseMessage(lines[1]), { kind: 'snapshot', p1x: 120.4, p1y: 340.5, p2x: 180, p2y: 340.5, trapBitmask: 5, tick: 420 });
+const snap = parseMessage(lines[1]);
+assert.ok(snap?.kind === 'snapshot' && snap.detail);
+assert.deepEqual([snap.p1x, snap.trapBitmask, snap.tick], [120.4, 5, netState.tick]);
+assert.deepEqual({ ...snap.detail, state: null }, { ...link, state: null });
+assert.deepEqual(snap.detail.state.pendingDelays, { 1: 4 });
+assert.deepEqual(snap.detail.state.jumpTicks, [3, 9]);
+assert.ok(Math.abs(snap.detail.state.players[1].vx - netState.players[1].vx) < 0.01);
+assert.equal(snap.detail.state.players[1].onIce, netState.players[1].onIce);
+// Formato de la versión 1.3.0 y anteriores
+const oldSnap = parseMessage('S|120.4,340.5,180.0,340.5|5|420');
+assert.ok(oldSnap?.kind === 'snapshot' && oldSnap.detail === undefined && oldSnap.tick === 420);
+const oldInput = parseMessage('I|1|0|1');
+assert.ok(oldInput?.kind === 'input' && oldInput.history === undefined);
+const newInput = parseMessage(encodeInput(link.p1Input, { firstSeq: 12, bits: [2, 6, 2] }));
+assert.ok(newInput?.kind === 'input');
+assert.deepEqual(newInput.history, { firstSeq: 12, bits: [2, 6, 2] });
+assert.deepEqual(parseMessage(lines[3]), { kind: 'event', event: 'DIE', deaths: 7, who: { playerId: 1, x: 120.5, y: 300 } });
 assert.deepEqual(parseMessage(lines[6]), { kind: 'event', event: 'PRG', unlockedLevel: 15, playerName: 'Mateo' });
 assert.deepEqual(parseMessage(lines[7]), { kind: 'event', event: 'PAU', paused: true });
 assert.deepEqual(parseMessage(lines[8]), { kind: 'event', event: 'PIN', playerId: 1, ping: 2 });
 assert.deepEqual(parseMessage(lines[9]), { kind: 'heartbeat', phase: 'PING' });
 assert.deepEqual(parseMessage(lines[10]), { kind: 'heartbeat', phase: 'PONG' });
-console.log('✓ Protocolo compacto v1.2.0 (tick, PRG, PAU, PIN, heartbeat) verificado');
+console.log('✓ Protocolo compacto (estado completo, historial de inputs, PRG, PAU, PIN, heartbeat) verificado');
 
 // 6. Verificar SemVer
 assert.equal(compareSemVer('1.1.0', '1.0.0'), 1);

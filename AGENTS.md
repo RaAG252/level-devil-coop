@@ -18,7 +18,8 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 
 ## 2. Motor físico e invariantes (`src/engine/`)
 - **Fixed timestep determinista:** `FIXED_DT = 1 / 60` (60 Hz), con clamp de frame `maxFrameDt = 0.1 s` para evitar espiral de la muerte.
-- **Host-authoritative:** `PhysicsSim` se ejecuta **exclusivamente** en el Host (o en modo local). El Invitado solo envía inputs y aplica interpolación visual a 60 FPS sobre snapshots `S|...`.
+- **Host-authoritative:** solo el Host decide trampas, muertes y victoria. El Invitado ejecuta el mismo `PhysicsSim` **únicamente para predecir** (`src/game/GuestPredictor.ts`): parte de cada snapshot y repite encima los inputs que el Host aún no ha confirmado. Nunca comparar la posición actual del Invitado con la de un snapshot sin repetir esos inputs: el snapshot es más antiguo y el jugador iría a tirones.
+- **Estado nuevo en `PhysicsSim`:** si influye en ticks futuros, debe viajar en `exportNetState`/`importNetState`, o el Invitado dejará de predecir igual que el Host.
 - **Game feel táctil:** *coyote time* de `100 ms` y *jump buffering* de `100 ms` obligatorios.
 - **Mecánica cooperativa clave:** colisión sólida *one-way* superior entre jugadores (`P1` y `P2`) para poder subirse a la cabeza del compañero, transportando horizontalmente (y verticalmente al subir) al jugador superior con resolución contra paredes.
 - **Muerte y reinicio:** si cualquiera de los dos muere (pinchos o caída), incrementa el contador de muertes compartido y ambos reaparecen exactamente tras `300 ms` (`18` ticks), reseteando `trapBitmask = 0` y contadores de trampas.
@@ -54,11 +55,13 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 ## 5. Capa multijugador desacoplada (`src/net/`)
 - Todo transporte implementa `GameTransport.ts`.
 - **Protocolo compacto en texto plano terminado en `\n`:**
-  - Invitado → Host (al cambiar input o máx. `30 Hz`): `I|<left>|<right>|<jump>\n`
-  - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>|<tick>\n`
-  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>\n`, `E|WIN\n`, `E|RST\n`, `E|PRG|<unlockedLevel>|<name>\n`.
-- **Online (`PeerJSTransport.ts`):** WebRTC DataChannel vía PeerJS con código corto de 4 letras (`ldcoop-` como prefijo interno).
+  - Invitado → Host (al cambiar input y a `30 Hz`): `I|<left>|<right>|<jump>|<primerTick>|<inputs sin confirmar, un dígito por tick>\n`. El Host aplica uno por tick (`InputQueue.ts`).
+  - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>|<tick>|...\n` seguido del resto del estado de la simulación (`encodeSnapshot`). Los campos nuevos se añaden al final: la v1.3.0 y anteriores ignoran lo que no conocen, y con ellas el Invitado solo interpola.
+  - Ambos van por `sendFast` (pueden perderse o desordenarse); los eventos, por `send` (garantizado).
+  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>|<jugador>|<x>|<y>\n`, `E|WIN\n`, `E|RST\n`, `E|PRG|<unlockedLevel>|<name>\n`.
+- **Online (`PeerJSTransport.ts`):** WebRTC DataChannel vía PeerJS con código corto de 4 letras (`ldcoop-` como prefijo interno), más un segundo canal sin reenvíos para `sendFast`.
 - **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI.
+- **Pruebas de red:** `npm run verify` juega los 200 niveles con retraso simulado (`scripts/verify-net.ts`). Probar con dos pestañas en el mismo ordenador no sirve: no hay retraso.
 
 ## 6. Android y auto-actualización
 - **Capacitor:** v6 (compatible con JDK 17 y Android SDK 34).

@@ -180,6 +180,11 @@ export class NearbyTransport implements GameTransport {
     void CoopNearby.send({ data: message }).catch(() => {});
   }
 
+  public sendFast(message: string): void {
+    // Nearby Connections solo ofrece entrega fiable y en orden para mensajes pequeños
+    this.send(message);
+  }
+
   public disconnect(): void {
     this.endpoints.clear();
     this.emitEndpoints();
