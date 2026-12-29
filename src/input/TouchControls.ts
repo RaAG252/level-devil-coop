@@ -55,6 +55,11 @@ export class TouchControls {
     }
   }
 
+  /** Suelta todos los botones: al salir de la app, el dedo puede levantarse sin que llegue el aviso. */
+  public releaseAll(): void {
+    this.activePointers.clear();
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }

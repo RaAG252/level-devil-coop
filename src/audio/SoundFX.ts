@@ -1,9 +1,29 @@
+const STORAGE_KEY = 'ldcoop_sound_enabled';
+
 export class SoundFX {
   private ctx: AudioContext | null = null;
   private enabled = true;
 
+  constructor() {
+    try {
+      if (window.localStorage.getItem(STORAGE_KEY) === '0') this.enabled = false;
+    } catch {
+      // noop
+    }
+  }
+
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0');
+    } catch {
+      // noop
+    }
+  }
+
+  /** Al volver a la app: el sistema pudo parar el audio (otra app, una llamada). */
+  public resume(): void {
+    if (this.ctx) this.unlock();
   }
 
   public isEnabled(): boolean {
@@ -17,7 +37,7 @@ export class SoundFX {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
       void this.ctx.resume().catch(() => {});
     }
   }

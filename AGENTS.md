@@ -49,7 +49,7 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 - **Flujo de pantallas obligatorio:** Portada (`Jugar`) → Opciones de juego → Partida con HUD limpio (botón `☰`, pings cooperativos `1/2/3`, sin selector directo de nivel) → `Niveles` → Temáticas (5) → Cajitas (40 por temática).
 - **Niveles generados, no editados a mano:** `npm run generate-levels` escribe los cinco JSON y `scripts/level-solutions.json`. Para cambiar niveles se toca `scripts/levelgen/` (`doors.ts` las 40 series, `gags.ts` y `obstacles.ts` engaños y obstáculos, `layouts.ts` recorridos y finales, `select.ts` selección y curva de dificultad, `tutorial.ts` niveles 1–3) y se regenera; el resultado es siempre el mismo.
 - **Estilo Level Devil:** la sala parece fácil y traiciona. Los niveles van en series de 5 salas con una idea: la primera la presenta y las siguientes la retuercen o usan en contra lo aprendido. Los mapas son propios, nunca copias de los de Level Devil.
-- **Ningún nivel se pasa sin pensar:** `npm run verify` prueba 36 formas de correr y saltar hacia la puerta (`naive.ts`) y falla si alguna termina un nivel tras el tutorial. El generador exige además que un jugador que solo ve lo visible muera al menos una vez.
+- **Ningún nivel se pasa sin pensar:** `npm run verify` prueba 36 formas de correr y saltar hacia la puerta (`naive.ts`) y falla si alguna termina un nivel tras el tutorial, o si más del 5 % de 300 jugadores que saltan a ritmos al azar lo consiguen (`luckyRate`). El generador exige además que un jugador que solo ve lo visible muera al menos una vez.
 - **Todo nivel debe poder terminarse:** cada uno guarda partidas ganadoras (inputs por tick) que `npm run verify` reproduce con `PhysicsSim`, también con los papeles de P1 y P2 cambiados (salvo en `caminos-separados`, donde cada uno sale de un sitio). Si se tocan la física, los triggers o un nivel, hay que regenerar.
 - **Todo nivel debe ser distinto:** `npm run verify` rechaza mapas con menos de `50` celdas de diferencia (`40` dentro de una serie, contando espejos) o con la misma serie de trampas, y exige que la dificultad media suba.
 - **Más largo = más plantas, no más ancho:** la pantalla es fija, sin cámara. Nada jugable por encima de la fila 2 ni suelo por debajo de la 14 en las esquinas, porque ahí están el HUD y los botones táctiles.
@@ -58,7 +58,11 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
   - Jugador `22 × 26` px, `MOVE_SPEED = 195 px/s`, `GRAVITY = 1350 px/s²`, `JUMP_VELOCITY = -470 px/s`.
   - Salto individual máximo: `~81.8 px` (`2.72` bloques). Alcanza desniveles de 2 bloques con holgura; un muro de 3 bloques (`90 px`) **requiere** subirse a la cabeza del compañero (`26 + 81.8 = 107.8 px`).
 
-## 4. Controles
+## 4. Interfaz y controles
+- **Interfaz (`renderUI` en `main.ts`):** tres capas (pantalla, ventana y aviso) que solo tocan el DOM si su contenido cambia. Lo que se escribe en un campo se guarda en el estado en el evento `input`; si no, se pierde al redibujar.
+- **Volver atrás:** el botón atrás de Android (`MainActivity` → `window.ldcoopBack`) y Escape pulsan el botón marcado con `data-back` de la ventana abierta. Toda pantalla nueva debe marcar el suyo.
+- **Segundo plano:** al ocultarse la app se pausa la partida y se abre el menú. El aviso de versión nueva espera a estar en el menú principal: nunca tapa una partida ni una conexión en curso.
+- **Teclado del móvil:** en horizontal tapa media pantalla, así que las ventanas con campos llevan `name-screen` (arriba). No activar `captureInput` de Capacitor: con él se pierden tildes y eñes.
 - **Táctil multitouch real (`src/input/TouchControls.ts`):** `PointerEvent` con seguimiento independiente por `pointerId`. Esquina inferior izquierda: Izquierda / Derecha. Esquina inferior derecha: Salto. Mantener `touch-action: none` y `user-select: none`.
 - **Teclado PC (`src/input/KeyboardControls.ts`):** en modo Local 2J, `WASD` (+ `Space`) controla a P1 y las Flechas controlan a P2. En modo Online/Nearby desde PC, ambos esquemas mueven al jugador propio.
 
