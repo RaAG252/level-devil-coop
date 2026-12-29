@@ -21,17 +21,18 @@ import type { GameTransport, PingKind } from './net/GameTransport.ts';
 import { NearbyTransport, isNearbyNativeAvailable, type NearbyEndpoint } from './net/NearbyTransport.ts';
 import { PeerJSTransport, type PeerRoom } from './net/PeerJSTransport.ts';
 import { Reconnector } from './net/Reconnector.ts';
-import { ProgressStore, SAME_PROFILE_ID, type PlayerProfile } from './storage/ProgressStore.ts';
+import { ProgressStore, type PlayerProfile } from './storage/ProgressStore.ts';
 import { GitHubUpdater, type ReleaseInfo } from './updater/GitHubUpdater.ts';
 import { compareSemVer } from './updater/SemVer.ts';
 
-type MenuScreen = 'splash' | 'options';
+type MenuScreen = 'name' | 'splash' | 'options';
 
 type ActiveModal =
   | null
   | { type: 'hamburger' }
   | { type: 'levels-themes'; from: 'options' | 'playing' }
   | { type: 'levels-grid'; themeId: ThemeId; from: 'options' | 'playing' }
+  | { type: 'profile' }
   | { type: 'new-profile' }
   | { type: 'backup'; json: string; status?: string; isError?: boolean }
   | { type: 'editor' }
@@ -76,7 +77,10 @@ const isTouchDevice =
   navigator.maxTouchPoints > 0;
 touch.setEnabled(isTouchDevice);
 
-let menuScreen: MenuScreen = 'splash';
+let menuScreen: MenuScreen = progress.needsName() ? 'name' : 'splash';
+/** Lo escrito en el campo de nombre: la interfaz se redibuja entera y se perdería. */
+let nameDraft = '';
+let nameError: string | null = null;
 let activeModal: ActiveModal = null;
 let peerTransport: PeerJSTransport | null = null;
 let nearbyTransport: NearbyTransport | null = null;
@@ -106,19 +110,11 @@ let hudState = {
   customLevel: false,
 };
 
-function profilesPlaying(mode: SessionMode): Set<string> {
-  const p1 = progress.getActiveP1().id;
-  return new Set(mode === 'local' ? [p1, progress.getActiveP2().id] : [p1]);
-}
-
 function getEffectiveUnlocked(): number {
-  if (hudState.mode === 'local') {
-    return Math.min(progress.getActiveP1().unlockedLevel, progress.getActiveP2().unlockedLevel);
-  }
   if (hudState.mode === 'host' || hudState.mode === 'guest') {
     return Math.min(progress.getActiveP1().unlockedLevel, remoteUnlockedLevel);
   }
-  return Math.min(progress.getActiveP1().unlockedLevel, progress.getActiveP2().unlockedLevel);
+  return progress.getActiveP1().unlockedLevel;
 }
 
 const session = new GameSession(renderer, keyboard, touch, sfx, haptics, {
@@ -128,14 +124,14 @@ const session = new GameSession(renderer, keyboard, touch, sfx, haptics, {
   },
   onLevelWin: (levelId, deaths, mode, timeS) => {
     lastWin = { levelId, timeS };
-    for (const id of profilesPlaying(mode)) progress.recordLevelCompletion(id, levelId, deaths, timeS);
+    progress.recordLevelCompletion(progress.getActiveP1().id, levelId, deaths, timeS);
     if (mode === 'host' || mode === 'guest') {
       session.sendProgress(progress.getActiveP1().unlockedLevel, progress.getActiveP1().name);
     }
     renderUI();
   },
-  onPlayed: (levelId, timeS, deaths, mode) => {
-    for (const id of profilesPlaying(mode)) progress.recordPlayed(id, levelId, timeS, deaths);
+  onPlayed: (levelId, timeS, deaths) => {
+    progress.recordPlayed(progress.getActiveP1().id, levelId, timeS, deaths);
   },
   onLinkSilent: () => startReconnectWindow('No llega señal del otro móvil.'),
   onRemoteVersion: (remote) => {
@@ -566,20 +562,100 @@ function renderSplashScreen(): string {
   `;
 }
 
+const NAME_INPUT_ID = 'player-name-input';
+
+function renderNameField(placeholder: string): string {
+  return `
+    <input id="${NAME_INPUT_ID}" class="text-input" type="text" maxlength="20" autocomplete="off" enterkeyhint="done" aria-label="Nombre del jugador" placeholder="${placeholder}" value="${escapeHtml(nameDraft)}" />
+    ${nameError ? `<div class="status-banner error">${escapeHtml(nameError)}</div>` : ''}
+  `;
+}
+
+function renderNameScreen(): string {
+  const { unlockedLevel } = progress.getActiveP1();
+  return `
+    <div class="overlay-backdrop name-screen">
+      <div class="modal-card">
+        <h2>¿Cómo te llamas?</h2>
+        <p class="modal-text">Es el nombre que verá tu compañero. Podrás cambiarlo en Opciones → Perfil.${
+          unlockedLevel > 1 ? ` Tu progreso se conserva (nivel ${unlockedLevel}).` : ''
+        }</p>
+        ${renderNameField('Tu nombre')}
+        <div class="row-actions">
+          <button class="btn btn-primary" data-action="submit-name">Empezar</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderProfileModal(): string {
+  const p1 = progress.getActiveP1();
+  const profiles = progress.getProfiles();
+  const switcher = `
+    <label class="profile-slot">
+      <span class="profile-label">Cambiar a otro perfil de este dispositivo</span>
+      <select class="profile-select" id="select-profile">
+        ${profiles
+          .map(
+            (pr) =>
+              `<option value="${escapeHtml(pr.id)}" ${pr.id === p1.id ? 'selected' : ''}>${escapeHtml(pr.name)} (Nv. ${pr.unlockedLevel}/${TOTAL_LEVELS})</option>`
+          )
+          .join('')}
+      </select>
+    </label>
+  `;
+  return `
+    <div class="overlay-backdrop name-screen">
+      <div class="modal-card">
+        <h2>Perfil</h2>
+        <p class="modal-text">Tu nombre, el que ve tu compañero al jugar juntos:</p>
+        ${renderNameField('Tu nombre')}
+        <div class="row-actions">
+          <button class="btn btn-secondary" data-action="close-modal">Volver</button>
+          <button class="btn btn-primary" data-action="submit-name">Guardar</button>
+        </div>
+        ${profiles.length > 1 ? switcher : ''}
+        <div class="row-actions">
+          <button class="btn btn-ghost" data-action="open-new-profile">Nuevo perfil</button>
+          <button class="btn btn-ghost" data-action="open-backup">Copia de seguridad</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openProfile(): void {
+  nameDraft = progress.getActiveP1().name;
+  nameError = null;
+  activeModal = { type: 'profile' };
+  renderUI();
+}
+
+/** Vale para las tres pantallas con campo de nombre: primer arranque, Perfil y Nuevo perfil. */
+function submitName(): void {
+  if (!nameDraft.trim()) {
+    nameError = 'Escribe un nombre para continuar.';
+    renderUI();
+    return;
+  }
+  nameError = null;
+  if (activeModal?.type === 'new-profile') {
+    progress.setActiveP1(progress.createProfile(nameDraft).id);
+    activeModal = null;
+    showToast(`Perfil creado: ${progress.getActiveP1().name}`);
+    return;
+  }
+  progress.setPlayerName(nameDraft);
+  const firstTime = menuScreen === 'name';
+  if (firstTime) menuScreen = 'splash';
+  activeModal = null;
+  showToast(firstTime ? `¡Hola, ${progress.getActiveP1().name}!` : 'Nombre guardado');
+  if (firstTime) void runUpdateCheck(true);
+}
+
 function renderOptionsScreen(): string {
   const p1 = progress.getActiveP1();
-  const p2 = progress.getActiveP2();
-  const p2Id = progress.getActiveP2Id();
-  const profiles = progress.getProfiles();
-  const effectiveMax = Math.min(p1.unlockedLevel, p2.unlockedLevel);
-
-  const optsFor = (selectedId: string) =>
-    profiles
-      .map(
-        (pr) =>
-          `<option value="${escapeHtml(pr.id)}" ${pr.id === selectedId ? 'selected' : ''}>${escapeHtml(pr.name)} (Nv. ${pr.unlockedLevel}/${TOTAL_LEVELS})</option>`
-      )
-      .join('');
 
   return `
     <div class="overlay-backdrop">
@@ -592,33 +668,15 @@ function renderOptionsScreen(): string {
             </div>
             <div>
               <h1 class="game-title">Opciones de juego</h1>
-              <p class="game-subtitle">Progreso del dispositivo: <strong>Nivel ${p1.unlockedLevel} / ${TOTAL_LEVELS}</strong></p>
+              <p class="game-subtitle">${escapeHtml(p1.name)} · <strong>Nivel ${p1.unlockedLevel} / ${TOTAL_LEVELS}</strong></p>
             </div>
           </div>
           <span class="version-badge">v${escapeHtml(updater.currentVersion)}</span>
         </div>
 
-        <div class="profiles-bar">
-          <label class="profile-slot">
-            <span class="profile-label p1">MI PERFIL (ESTE DISPOSITIVO)</span>
-            <select class="profile-select" id="select-profile-p1">${optsFor(p1.id)}</select>
-          </label>
-          <label class="profile-slot">
-            <span class="profile-label p2">J2 LOCAL (OPCIONAL)</span>
-            <select class="profile-select" id="select-profile-p2">
-              <option value="${SAME_PROFILE_ID}" ${p2Id === SAME_PROFILE_ID ? 'selected' : ''}>Mismo progreso (Nv. ${p1.unlockedLevel})</option>
-              ${optsFor(p2Id)}
-            </select>
-          </label>
-          <div style="display:flex;gap:4px;">
-            <button class="btn btn-secondary" data-action="open-new-profile" style="padding:7px 9px;font-size:12px;">+ Perfil</button>
-            <button class="btn btn-secondary" data-action="open-backup" style="padding:7px 9px;font-size:12px;">Backup</button>
-          </div>
-        </div>
-
         <div class="menu-grid">
           <button class="btn btn-primary btn-full" data-action="play-local">
-            Jugar Local (Nivel ${effectiveMax})
+            Jugar Local (Nivel ${p1.unlockedLevel})
           </button>
           <button class="btn btn-online" data-action="open-online">
             Online (Código 4 letras)
@@ -629,7 +687,8 @@ function renderOptionsScreen(): string {
           <button class="btn btn-levels" data-action="open-levels-from-options">
             Niveles (${TOTAL_LEVELS})
           </button>
-          <button class="btn btn-secondary" data-action="check-updates" ${checkingUpdate ? 'disabled' : ''}>
+          <button class="btn btn-secondary" data-action="open-profile">Perfil</button>
+          <button class="btn btn-secondary btn-full" data-action="check-updates" ${checkingUpdate ? 'disabled' : ''}>
             ${checkingUpdate ? 'Buscando...' : 'Buscar actualizaciones'}
           </button>
         </div>
@@ -858,8 +917,7 @@ function renderHamburgerModal(): string {
 
 function renderThemesModal(from: 'options' | 'playing'): string {
   const p1 = progress.getActiveP1();
-  const maxUnlocked =
-    from === 'playing' ? getEffectiveUnlocked() : Math.min(p1.unlockedLevel, progress.getActiveP2().unlockedLevel);
+  const maxUnlocked = from === 'playing' ? getEffectiveUnlocked() : p1.unlockedLevel;
   const totalDone = progress.getTotalCompleted(p1);
 
   const cards = THEMES.map((theme) => {
@@ -912,8 +970,7 @@ function renderLevelsGridModal(themeId: ThemeId, from: 'options' | 'playing'): s
   const theme = getThemeMeta(themeId);
   const themeLevels = getLevelsByTheme(themeId);
   const p1 = progress.getActiveP1();
-  const maxUnlocked =
-    from === 'playing' ? getEffectiveUnlocked() : Math.min(p1.unlockedLevel, progress.getActiveP2().unlockedLevel);
+  const maxUnlocked = from === 'playing' ? getEffectiveUnlocked() : p1.unlockedLevel;
   const isGuest = hudState.mode === 'guest';
 
   const boxes = themeLevels
@@ -1021,6 +1078,7 @@ function renderModal(): string {
 
   if (activeModal.type === 'version') return renderVersionModal(activeModal.remote);
   if (activeModal.type === 'stats') return renderStatsModal(activeModal.from);
+  if (activeModal.type === 'profile') return renderProfileModal();
 
   if (activeModal.type === 'reconnecting') {
     return `
@@ -1061,10 +1119,10 @@ function renderModal(): string {
         <div class="modal-card">
           <h2>Nuevo perfil de jugador</h2>
           <p class="modal-text">El progreso se guarda de forma independiente para cada perfil.</p>
-          <input id="new-profile-input" class="text-input" type="text" maxlength="20" placeholder="Ej. Mateo" />
+          ${renderNameField('Ej. Mateo')}
           <div class="row-actions">
             <button class="btn btn-secondary" data-action="close-modal">Cancelar</button>
-            <button class="btn btn-primary" data-action="submit-new-profile">Crear</button>
+            <button class="btn btn-primary" data-action="submit-name">Crear</button>
           </div>
         </div>
       </div>
@@ -1255,7 +1313,9 @@ function renderModal(): string {
 function renderUI(): void {
   const parts: string[] = [];
   if (hudState.mode === 'menu') {
-    parts.push(menuScreen === 'splash' ? renderSplashScreen() : renderOptionsScreen());
+    parts.push(
+      menuScreen === 'name' ? renderNameScreen() : menuScreen === 'splash' ? renderSplashScreen() : renderOptionsScreen()
+    );
   } else {
     parts.push(renderHud());
   }
@@ -1265,7 +1325,14 @@ function renderUI(): void {
   if (toastText) {
     parts.push(`<div class="toast">${escapeHtml(toastText)}</div>`);
   }
+  const typing = document.activeElement?.id === NAME_INPUT_ID ? (document.activeElement as HTMLInputElement) : null;
+  const caret = typing?.selectionStart ?? null;
   uiRoot.innerHTML = parts.join('');
+  const nameInput = typing && (document.getElementById(NAME_INPUT_ID) as HTMLInputElement | null);
+  if (nameInput) {
+    nameInput.focus();
+    nameInput.setSelectionRange(caret, caret);
+  }
 }
 
 uiRoot.addEventListener('click', (e) => {
@@ -1283,18 +1350,18 @@ uiRoot.addEventListener('click', (e) => {
       menuScreen = 'splash';
       renderUI();
       break;
+    case 'open-profile':
+      openProfile();
+      break;
+    case 'submit-name':
+      submitName();
+      break;
     case 'open-new-profile':
+      nameDraft = '';
+      nameError = null;
       activeModal = { type: 'new-profile' };
       renderUI();
       break;
-    case 'submit-new-profile': {
-      const inp = document.getElementById('new-profile-input') as HTMLInputElement | null;
-      const created = progress.createProfile(inp?.value ?? '');
-      progress.setActiveP1(created.id);
-      activeModal = null;
-      showToast(`Perfil creado: ${created.name}`);
-      break;
-    }
     case 'open-backup':
       activeModal = { type: 'backup', json: progress.exportBackupJson() };
       renderUI();
@@ -1368,8 +1435,7 @@ uiRoot.addEventListener('click', (e) => {
     case 'play-local': {
       stopActiveTransports();
       activeModal = null;
-      const startLvl = Math.min(progress.getActiveP1().unlockedLevel, progress.getActiveP2().unlockedLevel);
-      session.startLocal(startLvl);
+      session.startLocal(progress.getActiveP1().unlockedLevel);
       break;
     }
     case 'open-hamburger':
@@ -1411,10 +1477,7 @@ uiRoot.addEventListener('click', (e) => {
     }
     case 'select-level-box': {
       const levelId = Number.parseInt(target.dataset.levelId ?? '1', 10);
-      const maxUnlocked =
-        hudState.mode === 'menu'
-          ? Math.min(progress.getActiveP1().unlockedLevel, progress.getActiveP2().unlockedLevel)
-          : getEffectiveUnlocked();
+      const maxUnlocked = getEffectiveUnlocked();
       if (!progress.isLevelUnlocked(levelId, maxUnlocked)) {
         showToast('Completa el nivel anterior para desbloquear este.');
         return;
@@ -1531,13 +1594,15 @@ uiRoot.addEventListener('click', (e) => {
 uiRoot.addEventListener('change', (e) => {
   const target = e.target as HTMLSelectElement | null;
   if (!target) return;
-  if (target.id === 'select-profile-p1') {
+  if (target.id === 'select-profile') {
     progress.setActiveP1(target.value);
-    renderUI();
-  } else if (target.id === 'select-profile-p2') {
-    progress.setActiveP2(target.value);
-    renderUI();
+    openProfile();
   }
+});
+
+uiRoot.addEventListener('input', (e) => {
+  const target = e.target as HTMLInputElement | null;
+  if (target?.id === NAME_INPUT_ID) nameDraft = target.value;
 });
 
 window.addEventListener('keydown', (e) => {
@@ -1545,11 +1610,8 @@ window.addEventListener('keydown', (e) => {
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
     if (e.key === 'Enter' && target.id === 'online-code-input') {
       connectOnlineJoin((target as HTMLInputElement).value);
-    } else if (e.key === 'Enter' && target.id === 'new-profile-input') {
-      const created = progress.createProfile((target as HTMLInputElement).value);
-      progress.setActiveP1(created.id);
-      activeModal = null;
-      showToast(`Perfil creado: ${created.name}`);
+    } else if (e.key === 'Enter' && target.id === NAME_INPUT_ID) {
+      submitName();
     }
     return;
   }
@@ -1581,5 +1643,6 @@ if (new URLSearchParams(window.location.search).get('editor') === '1') {
 renderUI();
 session.startLoop();
 
-// Comprobación silenciosa de actualización al arrancar (timeout 4s, no bloquea el botón Jugar)
-void runUpdateCheck(true);
+// Comprobación silenciosa de actualización al arrancar (timeout 4s, no bloquea el botón Jugar).
+// En el primer arranque espera a que el jugador ponga su nombre, para no taparle el campo.
+if (menuScreen !== 'name') void runUpdateCheck(true);
