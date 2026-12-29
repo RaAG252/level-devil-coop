@@ -24,7 +24,7 @@ El repositorio público de auto-actualización configurado en `src/config.ts` es
 npm install
 npm run dev
 npm run verify   # Valida niveles (superables, distintos, dificultad creciente), física, protocolo y SemVer
-npm run generate-levels   # Regenera los 200 niveles y sus soluciones (tarda varios minutos)
+npm run generate-levels   # Regenera los 200 niveles y sus soluciones (tarda unos 15 minutos)
 npm run build    # Comprueba TypeScript estricto y genera dist/
 ```
 

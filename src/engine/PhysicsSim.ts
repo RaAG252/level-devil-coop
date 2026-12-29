@@ -5,7 +5,8 @@ import {
   WORLD_HEIGHT,
   getLaserBounds,
   getLaserPhase,
-  getMovingEntityBounds,
+  getActiveEntityBounds,
+  getLethalBox,
   isSolidChar,
   isSpikeChar,
   type LevelDefinition,
@@ -83,6 +84,8 @@ export interface SimNetState {
   jumpCount: number;
   jumpTicks: number[];
   pendingDelays: Record<number, number>;
+  /** Tick en el que saltó cada trigger que mueve algo (`motion`). */
+  trapTicks: Record<number, number>;
   /** Un bit por botón, en el orden de `level.buttons`. */
   pressedBits: number;
   wasPressedBits: number;
@@ -107,6 +110,7 @@ export class PhysicsSim {
   public buttonPressed: Record<string, boolean> = {};
   public buttonWasPressed: Record<string, boolean> = {};
   public currentTick = 0;
+  public trapTicks: Record<number, number> = {};
 
   private respawnTimer = 0;
   private jumpCount = 0;
@@ -139,6 +143,7 @@ export class PhysicsSim {
     this.jumpCount = 0;
     this.jumpTicks = [];
     this.pendingDelays = {};
+    this.trapTicks = {};
     this.currentTick = 0;
     this.resetButtons();
     this.players = [
@@ -169,6 +174,7 @@ export class PhysicsSim {
       jumpCount: this.jumpCount,
       jumpTicks: window > 0 ? this.jumpTicks.filter((t) => t >= this.currentTick - window) : [],
       pendingDelays: this.pendingDelays,
+      trapTicks: this.trapTicks,
       pressedBits,
       wasPressedBits,
     };
@@ -185,6 +191,7 @@ export class PhysicsSim {
     this.jumpCount = st.jumpCount;
     this.jumpTicks = st.jumpTicks.slice();
     this.pendingDelays = { ...st.pendingDelays };
+    this.trapTicks = { ...st.trapTicks };
     (this.level.buttons ?? []).forEach((btn, i) => {
       this.buttonPressed[btn.id] = (st.pressedBits & (1 << i)) !== 0;
       this.buttonWasPressed[btn.id] = (st.wasPressedBits & (1 << i)) !== 0;
@@ -261,7 +268,7 @@ export class PhysicsSim {
     this.currentTick++;
     const invertedControls = this.derived.controlsInverted;
     const gDir = this.derived.gravityInverted ? -1 : 1;
-    const windVx = this.derived.windVx;
+    const { windVx, jumpScale, speedScale, airJump, autoJump } = this.derived;
 
     const inputs: [InputState, InputState] = [
       invertedControls ? { left: rawP1.right, right: rawP1.left, jump: rawP1.jump } : rawP1,
@@ -277,11 +284,9 @@ export class PhysicsSim {
     const movingPlatforms: Array<{ prev: MovingEntityBounds; curr: MovingEntityBounds }> = [];
     for (const ent of this.level.movingEntities ?? []) {
       if (ent.kind !== 'platform') continue;
-      if (ent.triggerBit !== undefined && (this.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
-      movingPlatforms.push({
-        prev: getMovingEntityBounds(ent, prevTick),
-        curr: getMovingEntityBounds(ent, this.currentTick),
-      });
+      const prev = getActiveEntityBounds(ent, prevTick, this.trapBitmask, this.trapTicks);
+      const curr = getActiveEntityBounds(ent, this.currentTick, this.trapBitmask, this.trapTicks);
+      if (prev && curr) movingPlatforms.push({ prev, curr });
     }
 
     // 1. Timers de input (coyote + jump buffer), hielo, viento y velocidad
@@ -295,7 +300,7 @@ export class PhysicsSim {
         p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
       }
 
-      if (inp.jump && !p.prevJump) {
+      if ((inp.jump && !p.prevJump) || (autoJump && p.grounded)) {
         p.jumpBufferTimer = JUMP_BUFFER_S;
       } else {
         p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
@@ -303,7 +308,7 @@ export class PhysicsSim {
       p.prevJump = inp.jump;
 
       const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-      const targetVx = moveDir * MOVE_SPEED + windVx;
+      const targetVx = moveDir * MOVE_SPEED * speedScale + windVx;
       if (p.onIce && p.grounded) {
         // Inercia resbaladiza en bloques de hielo
         const accel = moveDir !== 0 ? 480 : 145;
@@ -316,8 +321,8 @@ export class PhysicsSim {
         p.facing = moveDir > 0 ? 1 : -1;
       }
 
-      if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
-        p.vy = JUMP_VELOCITY * gDir;
+      if (p.jumpBufferTimer > 0 && (p.coyoteTimer > 0 || airJump)) {
+        p.vy = JUMP_VELOCITY * jumpScale * gDir;
         p.grounded = false;
         p.coyoteTimer = 0;
         p.jumpBufferTimer = 0;
@@ -491,11 +496,20 @@ export class PhysicsSim {
     if (nextMask !== prevMask) {
       this.trapBitmask = nextMask;
       this.derived = deriveLevelState(this.level, this.trapBitmask);
-      // Ejecutar swapPlayers one-shot cuando su bit cambia 0 -> 1
+      const moved = new Set((this.level.movingEntities ?? []).filter((e) => e.motion).map((e) => e.triggerBit));
+      // Ejecutar swapPlayers y sendTo one-shot cuando su bit cambia 0 -> 1
       for (let i = 0; i < this.level.triggers.length; i++) {
         const bit = 1 << i;
         if ((prevMask & bit) === 0 && (nextMask & bit) !== 0) {
-          if (this.level.triggers[i].action.type === 'swapPlayers') {
+          if (moved.has(i)) this.trapTicks[i] = this.currentTick;
+          const action = this.level.triggers[i].action;
+          if (action.type === 'sendTo') {
+            [action.p1, action.p2].forEach((to, k) => {
+              if (to) this.players[k] = { ...this.createPlayer(k as 0 | 1, to.col, to.row), prevJump: this.players[k].prevJump };
+            });
+            if (predict) predict.confirmedP1 = null;
+          }
+          if (action.type === 'swapPlayers') {
             const tmpX = this.players[0].x;
             const tmpY = this.players[0].y;
             this.players[0].x = this.players[1].x;
@@ -695,9 +709,14 @@ export class PhysicsSim {
     const pcy = p.y + p.h * 0.5;
 
     for (const ent of this.level.movingEntities ?? []) {
-      if (ent.kind !== 'saw') continue;
-      if (ent.triggerBit !== undefined && (this.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
-      const b = getMovingEntityBounds(ent, this.currentTick);
+      if (ent.kind === 'platform') continue;
+      const b = getActiveEntityBounds(ent, this.currentTick, this.trapBitmask, this.trapTicks);
+      if (!b) continue;
+      if (ent.kind !== 'saw') {
+        const k = getLethalBox(ent, b);
+        if (p.x < k.x + k.w && p.x + p.w > k.x && p.y < k.y + k.h && p.y + p.h > k.y) return true;
+        continue;
+      }
       const scx = b.x + b.w * 0.5;
       const scy = b.y + b.h * 0.5;
       const sawRadius = Math.min(b.w, b.h) * 0.42;

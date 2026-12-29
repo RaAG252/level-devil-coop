@@ -30,7 +30,8 @@ export interface ButtonDef {
 
 export interface MovingEntityDef {
   id: string;
-  kind: 'platform' | 'saw';
+  /** `spikes` y `crusher` matan al tocarlos, igual que `saw`. */
+  kind: 'platform' | 'saw' | 'spikes' | 'crusher';
   fromCol: number;
   fromRow: number;
   toCol: number;
@@ -39,8 +40,17 @@ export interface MovingEntityDef {
   w: number;
   /** Alto en celdas (para platform) o diámetro en celdas (para saw). */
   h: number;
-  /** Duración de ida y vuelta completa en ticks de 60 Hz. */
+  /** Duración de ida y vuelta completa en ticks de 60 Hz (con `motion`, la del movimiento). */
   periodTicks: number;
+  /**
+   * Sin `motion` va y viene sin parar. Con él, espera quieta en `from` hasta que salta su trigger:
+   * `once` va hasta `to` y se queda; `strike` golpea y vuelve.
+   */
+  motion?: 'once' | 'strike';
+  /** Con `motion`: no se ve ni existe hasta que salta su trigger. */
+  hidden?: boolean;
+  /** Hacia dónde apuntan los pinchos de `spikes`. */
+  dir?: SpikeDir;
   /** Desfase inicial en ticks. */
   phaseTicks?: number;
   /** Índice de trigger que la activa; si se omite, siempre activa. */
@@ -89,6 +99,11 @@ export type TriggerCondition =
   | {
       type: 'onPlayerSeparated';
       maxDistTiles: number;
+    }
+  | {
+      /** Ticks desde que empieza el intento. */
+      type: 'onTimer';
+      ticks: number;
     };
 
 export type TriggerAction =
@@ -127,7 +142,38 @@ export type TriggerAction =
   | {
       type: 'setWind';
       vx: number;
+    }
+  | {
+      /** Varios cambios de golpe con un solo trigger: así un hoyo puede «desplazarse». */
+      type: 'setTiles';
+      open?: TileRect[];
+      solid?: TileRect[];
+      spikes?: TileRect[];
+      dir?: SpikeDir;
+      bounce?: TileRect[];
+    }
+  | {
+      /** Lleva a los jugadores a otro sitio en el momento de saltar. */
+      type: 'sendTo';
+      p1?: TileCoord;
+      p2?: TileCoord;
+    }
+  | {
+      /** Cambia cómo se mueven los dos jugadores. Lo que no se indica vuelve a lo normal. */
+      type: 'setRules';
+      jump?: number;
+      speed?: number;
+      airJump?: boolean;
+      autoJump?: boolean;
     };
+
+/** Puerta de mentira: se ve igual que la buena, pero no termina el nivel. */
+export interface DecoyDef {
+  col: number;
+  row: number;
+  /** Índice del trigger que la hace desaparecer. */
+  hideBit?: number;
+}
 
 export interface TriggerRule {
   id: string;
@@ -151,6 +197,7 @@ export interface LevelDefinition {
   buttons?: ButtonDef[];
   movingEntities?: MovingEntityDef[];
   lasers?: LaserDef[];
+  decoys?: DecoyDef[];
   triggers: TriggerRule[];
 }
 
@@ -163,20 +210,62 @@ export interface MovingEntityBounds {
 
 export type LaserPhase = 'off' | 'charging' | 'on';
 
-export function getMovingEntityBounds(entity: MovingEntityDef, tick: number): MovingEntityBounds {
+/** Fracción del trayecto `from` -> `to` de una entidad con `motion`, a los `elapsed` ticks de saltar. */
+function motionProgress(entity: MovingEntityDef, elapsed: number): number {
+  const u = Math.max(0, elapsed) / Math.max(6, entity.periodTicks);
+  if (entity.motion === 'once') return Math.min(1, u);
+  if (u >= 1) return 0;
+  if (u < 0.3) return (u / 0.3) ** 2;
+  return u < 0.5 ? 1 : (1 - u) / 0.5;
+}
+
+/** Tick en el que saltó por última vez cada trigger que mueve algo. */
+export type TrapTicks = Readonly<Record<number, number>>;
+
+/** Dónde está una entidad en `tick`, o null si aún no ha aparecido. */
+export function getActiveEntityBounds(
+  entity: MovingEntityDef,
+  tick: number,
+  trapBitmask: number,
+  trapTicks: TrapTicks
+): MovingEntityBounds | null {
+  if (!entity.motion) {
+    const asleep = entity.triggerBit !== undefined && (trapBitmask & (1 << entity.triggerBit)) === 0;
+    return asleep ? null : getMovingEntityBounds(entity, tick);
+  }
+  const firedAt = trapTicks[entity.triggerBit ?? -1];
+  if (firedAt === undefined && entity.hidden) return null;
+  const t = firedAt === undefined ? 0 : motionProgress(entity, tick - firedAt);
+  return boundsAt(entity, t);
+}
+
+function boundsAt(entity: MovingEntityDef, t: number): MovingEntityBounds {
+  return {
+    x: (entity.fromCol + (entity.toCol - entity.fromCol) * t) * TILE_SIZE,
+    y: (entity.fromRow + (entity.toRow - entity.fromRow) * t) * TILE_SIZE,
+    w: entity.w * TILE_SIZE,
+    h: entity.h * TILE_SIZE,
+  };
+}
+
+/** Parte de `spikes` o `crusher` que mata: algo menor que el dibujo, como en los pinchos fijos. */
+export function getLethalBox(entity: MovingEntityDef, b: MovingEntityBounds): MovingEntityBounds {
+  if (entity.kind === 'crusher') return { x: b.x + 3, y: b.y, w: b.w - 6, h: b.h - 2 };
+  const out = { x: b.x + 5, y: b.y + 5, w: b.w - 10, h: b.h - 10 };
+  const dir = entity.dir ?? 'up';
+  if (dir === 'up') return { ...out, y: b.y + 10 };
+  if (dir === 'down') return { ...out, y: b.y };
+  if (dir === 'left') return { ...out, x: b.x + 10 };
+  return { ...out, x: b.x };
+}
+
+function getMovingEntityBounds(entity: MovingEntityDef, tick: number): MovingEntityBounds {
   const period = Math.max(12, entity.periodTicks);
   const phase = ((tick + (entity.phaseTicks ?? 0)) % period + period) % period;
   const u = phase / period;
   // Movimiento sinusoidal suave ida y vuelta (0 -> 1 -> 0)
   const t = 0.5 - 0.5 * Math.cos(u * Math.PI * 2);
-  const col = entity.fromCol + (entity.toCol - entity.fromCol) * t;
-  const row = entity.fromRow + (entity.toRow - entity.fromRow) * t;
-  return {
-    x: col * TILE_SIZE,
-    y: row * TILE_SIZE,
-    w: entity.w * TILE_SIZE,
-    h: entity.h * TILE_SIZE,
-  };
+  return boundsAt(entity, t);
 }
 
 export function getLaserPhase(laser: LaserDef, tick: number): LaserPhase {
@@ -294,6 +383,11 @@ export function validateLevelDefinition(level: LevelDefinition): string[] {
     errors.push(
       `Nivel ${level.id}: tiene ${level.triggers.length} triggers (máximo ${MAX_TRIGGERS_PER_LEVEL} para bitmask 32-bit).`
     );
+  }
+  for (const ent of level.movingEntities ?? []) {
+    if (ent.triggerBit === undefined ? ent.motion !== undefined : !level.triggers[ent.triggerBit]) {
+      errors.push(`Nivel ${level.id}: la entidad '${ent.id}' no tiene un trigger válido.`);
+    }
   }
   const buttonIds = new Set((level.buttons ?? []).map((b) => b.id));
   for (const btn of level.buttons ?? []) {

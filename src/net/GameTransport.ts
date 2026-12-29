@@ -101,7 +101,7 @@ export function encodeSnapshot(
   link: { serial: number; run: number; levelId: number; ackSeq: number; p1Input: InputState }
 ): string {
   const [p1, p2] = state.players;
-  const pending = Object.entries(state.pendingDelays).map(([i, n]) => `${i}:${n}`);
+  const pairs = (map: Record<number, number>) => Object.entries(map).map(([i, n]) => `${i}:${n}`).join(',');
   return (
     [
       'S',
@@ -124,7 +124,8 @@ export function encodeSnapshot(
       encodePlayer(p1),
       encodePlayer(p2),
       state.jumpTicks.join(','),
-      pending.join(','),
+      pairs(state.pendingDelays),
+      pairs(state.trapTicks),
     ].join('|') + '\n'
   );
 }
@@ -132,6 +133,15 @@ export function encodeSnapshot(
 function parseNumbers(text: string | undefined, count: number): number[] | null {
   const values = (text ?? '').split(',').map(Number);
   return values.length === count && values.every(Number.isFinite) ? values : null;
+}
+
+function parsePairs(text: string | undefined): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const pair of text ? text.split(',') : []) {
+    const [i, n] = pair.split(':').map(Number);
+    if (Number.isFinite(i) && Number.isFinite(n)) out[i] = n;
+  }
+  return out;
 }
 
 function parsePlayer(x: number, y: number, text: string | undefined): PlayerNetState | null {
@@ -159,11 +169,6 @@ function parseSnapshotDetail(parts: string[], pos: number[], trapBitmask: number
   const p1 = parsePlayer(pos[0], pos[1], parts[5]);
   const p2 = parsePlayer(pos[2], pos[3], parts[6]);
   if (!link || !p1 || !p2) return undefined;
-  const pendingDelays: Record<number, number> = {};
-  for (const pair of parts[8] ? parts[8].split(',') : []) {
-    const [i, n] = pair.split(':').map(Number);
-    if (Number.isFinite(i) && Number.isFinite(n)) pendingDelays[i] = n;
-  }
   return {
     serial: link[0],
     run: link[1],
@@ -178,7 +183,8 @@ function parseSnapshotDetail(parts: string[], pos: number[], trapBitmask: number
       players: [p1, p2],
       jumpCount: link[7],
       jumpTicks: parts[7] ? parts[7].split(',').map(Number).filter(Number.isFinite) : [],
-      pendingDelays,
+      pendingDelays: parsePairs(parts[8]),
+      trapTicks: parsePairs(parts[9]),
       pressedBits: link[8],
       wasPressedBits: link[9],
     },

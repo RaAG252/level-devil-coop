@@ -29,7 +29,8 @@ import {
 import { parSeconds } from './levelgen/par.ts';
 import { ProgressStore } from '../src/storage/ProgressStore.ts';
 import { decodeRecording, replayWins } from './levelgen/solver.ts';
-import { MIN_DIFFERENT_TILES, tileDistance, trapSignature } from './levelgen/similarity.ts';
+import { naiveWins } from './levelgen/naive.ts';
+import { MIN_DIFFERENT_TILES, MIN_DIFFERENT_TILES_IN_DOOR, sameDoor, tileDistance, trapSignature } from './levelgen/similarity.ts';
 import { compareSemVer, isNewerVersion } from '../src/updater/SemVer.ts';
 
 function loadBundle(file: string): LevelDefinition[] {
@@ -110,7 +111,8 @@ for (let i = 0; i < allLevels.length; i++) {
   }
   for (let j = 0; j < i; j++) {
     const d = tileDistance(allLevels[i].grid, allLevels[j].grid);
-    assert.ok(d >= MIN_DIFFERENT_TILES || i < 3, `Niveles ${j + 1} y ${i + 1} se parecen demasiado (${d} celdas distintas).`);
+    const min = sameDoor(i + 1, j + 1) ? MIN_DIFFERENT_TILES_IN_DOOR : MIN_DIFFERENT_TILES;
+    assert.ok(d >= min || i < 3, `Niveles ${j + 1} y ${i + 1} se parecen demasiado (${d} celdas distintas).`);
     closest = Math.min(closest, d);
   }
 }
@@ -126,6 +128,11 @@ for (let b = 2; b < blocks.length; b++) {
   assert.ok(blocks[b] > blocks[b - 2], `La dificultad no sube en el bloque ${b + 1}: ${blocks.map((x) => x.toFixed(1)).join(' ')}`);
 }
 console.log(`✓ Dificultad creciente por bloques de 20: ${blocks.map((x) => x.toFixed(1)).join(' → ')}`);
+
+// 1e. Ninguno se pasa sin pensar: ni corriendo ni dando saltos hacia la puerta, con 36 costumbres distintas.
+const tooEasy = allLevels.filter((l) => l.id > 3 && naiveWins(l) > 0).map((l) => l.id);
+assert.deepEqual(tooEasy, [], `Basta con correr o saltar para pasarse los niveles ${tooEasy.join(', ')}`);
+console.log('✓ Ningún nivel tras el tutorial se pasa solo corriendo o saltando');
 
 // 2. Verificar salto cooperativo sobre cabeza del compañero
 const coopTestLevel: LevelDefinition = {
@@ -203,6 +210,39 @@ assert.equal(simMech.derived.gravityInverted, true, 'Tras delayTicks debe invert
 const dWind = deriveLevelState(mechLevel, 0b100);
 assert.equal(dWind.windVx, 60);
 console.log('✓ Trampolín, hielo, swapPlayers, delayTicks, gravityFlip y viento verificados');
+
+// 3b. Trampas que se mueven, cambios de normas, traslados y puertas falsas
+const trapLevel = structuredClone(allLevels[0]);
+trapLevel.grid = Array.from({ length: GRID_ROWS }, (_, r) => (r >= 14 ? '#' : '.').repeat(GRID_COLS)).map((row, r) =>
+  r === 13 ? `${row.slice(0, 30)}G.` : row
+);
+trapLevel.spawns = { p1: { col: 4, row: 13 }, p2: { col: 8, row: 13 } };
+trapLevel.buttons = undefined;
+trapLevel.lasers = undefined;
+trapLevel.decoys = [{ col: 20, row: 13 }];
+trapLevel.movingEntities = [
+  { id: 'techo', kind: 'crusher', motion: 'once', hidden: true, triggerBit: 3, fromCol: 4, fromRow: 2, toCol: 4, toRow: 13, w: 1, h: 1, periodTicks: 30 },
+];
+trapLevel.triggers = [
+  { id: 'a', once: true, condition: { type: 'onTimer', ticks: 10 }, action: { type: 'setRules', jump: 0.5, airJump: true } },
+  { id: 'b', once: true, condition: { type: 'onTimer', ticks: 20 }, action: { type: 'sendTo', p2: { col: 20, row: 13 } } },
+  { id: 'c', once: true, condition: { type: 'onTimer', ticks: 30 }, action: { type: 'setTiles', open: [{ col: 25, row: 14 }], spikes: [{ col: 26, row: 13 }] } },
+  { id: 'd', once: true, condition: { type: 'onTimer', ticks: 40 }, action: { type: 'setTiles' } },
+];
+assert.deepEqual(validateLevelDefinition(trapLevel), []);
+const trapSim = new PhysicsSim(trapLevel);
+for (let t = 0; t < 36; t++) trapSim.step(idle, idle, FIXED_DT);
+assert.deepEqual([trapSim.derived.jumpScale, trapSim.derived.airJump], [0.5, true]);
+assert.ok(Math.abs(trapSim.players[1].x - 20 * TILE_SIZE) < TILE_SIZE, 'sendTo debe llevar a P2 a su sitio');
+assert.equal(trapSim.phase, 'playing', 'Una puerta falsa no termina el nivel');
+assert.deepEqual([trapSim.derived.tiles[14][25], trapSim.derived.tiles[13][26]], ['.', '^']);
+for (let t = 0; t < 10; t++) trapSim.step(idle, idle, FIXED_DT);
+const movedState = structuredClone(trapSim.exportNetState());
+assert.ok(movedState.trapTicks[3] > 0, 'Cada trampa que se mueve recuerda cuándo saltó');
+let crushed = false;
+for (let t = 0; t < 40 && !crushed; t++) crushed = trapSim.step(idle, idle, FIXED_DT).some((e) => e.type === 'death');
+assert.ok(crushed, 'El techo que cae debe aplastar a P1');
+console.log('✓ Techos que caen, cambios de normas, traslados y puertas falsas verificados');
 
 // 4. Verificar ProgressStore (bloqueo secuencial, 2 teléfonos Math.min(50, 30) y backup JSON)
 const mem = new Map<string, string>();
@@ -293,6 +333,7 @@ simMech.trapBitmask = 5;
 const netState = structuredClone(simMech.exportNetState());
 netState.pendingDelays = { 1: 4 };
 netState.jumpTicks = [3, 9];
+netState.trapTicks = { 0: 12, 2: 400 };
 const link = { serial: 9, run: 2, levelId: 42, ackSeq: 77, p1Input: { left: false, right: true, jump: false } };
 const stream =
   encodeInput({ left: true, right: false, jump: true }) +
@@ -315,6 +356,7 @@ assert.deepEqual([snap.p1x, snap.trapBitmask, snap.tick], [120.4, 5, netState.ti
 assert.deepEqual({ ...snap.detail, state: null }, { ...link, state: null });
 assert.deepEqual(snap.detail.state.pendingDelays, { 1: 4 });
 assert.deepEqual(snap.detail.state.jumpTicks, [3, 9]);
+assert.deepEqual(snap.detail.state.trapTicks, { 0: 12, 2: 400 });
 assert.ok(Math.abs(snap.detail.state.players[1].vx - netState.players[1].vx) < 0.01);
 assert.equal(snap.detail.state.players[1].onIce, netState.players[1].onIce);
 // Formato de la versión 1.3.0 y anteriores

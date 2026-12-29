@@ -6,9 +6,11 @@ import {
   WORLD_WIDTH,
   getLaserBounds,
   getLaserPhase,
-  getMovingEntityBounds,
+  spikeCharForDir,
+  getActiveEntityBounds,
   type LevelDefinition,
   type TileChar,
+  type TrapTicks,
 } from '../levels/LevelSchema.ts';
 import { getThemeMeta, type ThemePalette } from '../levels/Themes.ts';
 import type { DerivedLevelState } from './TriggerEngine.ts';
@@ -51,6 +53,7 @@ export interface RenderSnapshot {
   level: LevelDefinition;
   derived: DerivedLevelState;
   trapBitmask: number;
+  trapTicks: TrapTicks;
   simTick: number;
   players: [RenderPlayer, RenderPlayer];
   buttonPressed: Readonly<Record<string, boolean>>;
@@ -208,6 +211,11 @@ export class Renderer {
     const insideCount = (snap.players[0].inGoal ? 1 : 0) + (snap.players[1].inGoal ? 1 : 0);
     this.drawGoal(ctx, snap.derived.goal.col, snap.derived.goal.row, insideCount, snap.timeS, pal);
 
+    for (const d of snap.level.decoys ?? []) {
+      if (d.hideBit !== undefined && (snap.trapBitmask & (1 << d.hideBit)) !== 0) continue;
+      this.drawGoal(ctx, d.col, d.row, 0, snap.timeS, pal);
+    }
+
     // Tiles del mapa
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
@@ -237,12 +245,18 @@ export class Renderer {
       this.drawLaser(ctx, b.x, b.y, b.w, b.h, laser.orientation, phase, snap.timeS);
     }
 
-    // Entidades móviles (plataformas y sierras)
+    // Entidades móviles
     for (const ent of snap.level.movingEntities ?? []) {
-      if (ent.triggerBit !== undefined && (snap.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
-      const b = getMovingEntityBounds(ent, snap.simTick);
+      const b = getActiveEntityBounds(ent, snap.simTick, snap.trapBitmask, snap.trapTicks);
+      if (!b) continue;
       if (ent.kind === 'platform') {
         this.drawMovingPlatform(ctx, b.x, b.y, b.w, b.h, pal);
+      } else if (ent.kind === 'spikes') {
+        const ch = spikeCharForDir(ent.dir);
+        for (let i = 0; i < ent.h; i++)
+          for (let k = 0; k < ent.w; k++) this.drawSpikeTile(ctx, b.x + k * TILE_SIZE, b.y + i * TILE_SIZE, ch, pal);
+      } else if (ent.kind === 'crusher') {
+        this.drawCrusher(ctx, b.x, b.y, b.w, b.h, pal);
       } else {
         this.drawSaw(ctx, b.x + b.w * 0.5, b.y + b.h * 0.5, Math.min(b.w, b.h) * 0.48, snap.timeS, pal);
       }
@@ -345,6 +359,11 @@ export class Renderer {
     ctx.fill();
     ctx.fillStyle = pal.accent;
     ctx.fillRect(x + 4, y + 3, w - 8, 4);
+  }
+
+  /** Bloque que aplasta: parece un trozo más de pared hasta que se mueve. */
+  private drawCrusher(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pal: ThemePalette): void {
+    for (let dy = 0; dy < h; dy += TILE_SIZE) for (let dx = 0; dx < w; dx += TILE_SIZE) this.drawSolidTile(ctx, x + dx, y + dy, pal);
   }
 
   private drawSaw(
