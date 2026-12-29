@@ -7,6 +7,10 @@ import type { SnapshotDetail } from '../net/GameTransport.ts';
 const MAX_UNACKED = 45;
 /** Tiempo en el que se disimula una corrección del Host. */
 const SMOOTH_TAU_S = 0.07;
+/** Distancias (px) a las que los jugadores se tratan como apilados. */
+const STACK_REACH_X = 10;
+const STACK_REACH_Y = 60;
+const STACK_SINK = 8;
 /** Una corrección mayor es un salto real (intercambio, reaparición), no un error que suavizar. */
 const SNAP_DISTANCE = 110;
 
@@ -120,6 +124,14 @@ export class GuestPredictor {
       o.x *= k;
       o.y *= k;
     }
+  }
+
+  /** Un jugador está encima del otro, o puede caerle encima en breve. */
+  public isStacking(): boolean {
+    const [a, b] = this.sim.players;
+    const gapX = Math.abs(a.x - b.x) - a.w;
+    const gapY = Math.abs(a.y - b.y) - a.h;
+    return gapX < STACK_REACH_X && gapY > -STACK_SINK && gapY < STACK_REACH_Y;
   }
 
   public displayed(i: 0 | 1): { x: number; y: number } {
