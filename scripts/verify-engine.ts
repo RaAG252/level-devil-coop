@@ -53,6 +53,7 @@ assert.equal(allLevels.length, 200, `Se esperaban 200 niveles, encontrados ${all
 
 for (const theme of THEMES) {
   const inTheme = allLevels.filter((l) => l.themeId === theme.id);
+  if (inTheme.length === 0) continue; // Anunciada como «Próximamente»
   assert.equal(inTheme.length, 40, `Temática ${theme.id} debe tener 40 niveles, tiene ${inTheme.length}`);
 }
 
