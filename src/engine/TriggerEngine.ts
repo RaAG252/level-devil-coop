@@ -8,6 +8,7 @@ import {
   type LevelDefinition,
   type TileChar,
   type TileCoord,
+  type TileRect,
 } from '../levels/LevelSchema.ts';
 
 export interface PlayerBox {
@@ -24,6 +25,12 @@ export interface DerivedLevelState {
   controlsInverted: boolean;
   gravityInverted: boolean;
   windVx: number;
+  jumpScale: number;
+  speedScale: number;
+  /** Se puede saltar también en el aire. */
+  airJump: boolean;
+  /** Los jugadores saltan solos cada vez que tocan suelo. */
+  autoJump: boolean;
 }
 
 export interface TriggerEvalContext {
@@ -60,31 +67,39 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
   let controlsInverted = false;
   let gravityInverted = false;
   let windVx = 0;
+  const rules = { jumpScale: 1, speedScale: 1, airJump: false, autoJump: false };
+  const paint = (rects: TileRect[] | undefined, ch: TileChar): void => {
+    for (const pt of expandTileRectList(rects ?? [])) {
+      tiles[pt.row][pt.col] = ch;
+      fakeFloors[pt.row][pt.col] = false;
+    }
+  };
 
   for (let i = 0; i < level.triggers.length; i++) {
     if ((trapBitmask & (1 << i)) === 0) continue;
     const action = level.triggers[i].action;
     switch (action.type) {
       case 'removeTiles':
-        for (const pt of expandTileRectList(action.tiles)) {
-          tiles[pt.row][pt.col] = '.';
-          fakeFloors[pt.row][pt.col] = false;
-        }
+        paint(action.tiles, '.');
         break;
       case 'spawnTiles':
-        for (const pt of expandTileRectList(action.tiles)) {
-          tiles[pt.row][pt.col] = '#';
-          fakeFloors[pt.row][pt.col] = false;
-        }
+        paint(action.tiles, '#');
         break;
-      case 'spawnSpikes': {
-        const sp = spikeCharForDir(action.dir);
-        for (const pt of expandTileRectList(action.tiles)) {
-          tiles[pt.row][pt.col] = sp;
-          fakeFloors[pt.row][pt.col] = false;
-        }
+      case 'spawnSpikes':
+        paint(action.tiles, spikeCharForDir(action.dir));
         break;
-      }
+      case 'setTiles':
+        paint(action.open, '.');
+        paint(action.solid, '#');
+        paint(action.spikes, spikeCharForDir(action.dir));
+        paint(action.bounce, 'J');
+        break;
+      case 'setRules':
+        rules.jumpScale = action.jump ?? 1;
+        rules.speedScale = action.speed ?? 1;
+        rules.airJump = action.airJump ?? false;
+        rules.autoJump = action.autoJump ?? false;
+        break;
       case 'moveGoal':
         goal = { col: action.to.col, row: action.to.row };
         break;
@@ -104,15 +119,16 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
         windVx = action.vx;
         break;
       case 'swapPlayers':
+      case 'sendTo':
         // Efecto instantáneo gestionado en PhysicsSim cuando el bit pasa 0 -> 1.
         break;
     }
   }
 
-  return { tiles, fakeFloors, goal, controlsInverted, gravityInverted, windVx };
+  return { tiles, fakeFloors, goal, controlsInverted, gravityInverted, windVx, ...rules };
 }
 
-function expandTileRectList(rects: Parameters<typeof expandTileRect>[0][]): TileCoord[] {
+function expandTileRectList(rects: TileRect[]): TileCoord[] {
   const out: TileCoord[] = [];
   for (const rect of rects) {
     out.push(...expandTileRect(rect));
@@ -199,6 +215,10 @@ export function evaluateTriggers(ctx: TriggerEvalContext): number {
       }
       case 'onPlayersStacked': {
         matched = ctx.playersStacked;
+        break;
+      }
+      case 'onTimer': {
+        matched = ctx.currentTick >= cond.ticks;
         break;
       }
       case 'onPlayerSeparated': {

@@ -1,8 +1,9 @@
 /**
- * Genera los 200 niveles: `npm run generate-levels` (unos minutos, siempre el mismo resultado).
+ * Genera los 200 niveles: `npm run generate-levels` (unos 15 minutos, siempre el mismo resultado).
  *   1. Tutorial 1–3 hecho a mano (levelgen/tutorial.ts).
- *   2. Candidatos por temática, cada uno resuelto con la física real (levelgen/candidate.ts).
- *   3. Selección de los más distintos con dificultad creciente (levelgen/select.ts).
+ *   2. Varias versiones de cada sala de levelgen/doors.ts, resueltas con la física real; se
+ *      descartan las que se pasan corriendo o saltando sin pensar (levelgen/candidate.ts).
+ *   3. De cada sala, la versión más distinta y más cercana a la dificultad buscada (levelgen/select.ts).
  * Escribe src/levels/theme*.json y scripts/level-solutions.json, que `npm run verify` reproduce.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,16 +11,17 @@ import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { validateLevelDefinition, type LevelDefinition } from '../src/levels/LevelSchema.ts';
-import type { Candidate, CandidateSpec } from './levelgen/candidate.ts';
+import type { Candidate } from './levelgen/candidate.ts';
 import { NAMES } from './levelgen/names.ts';
-import { PER_THEME, THEME_ORDER, candidateSpecs, selectLevels } from './levelgen/select.ts';
+import { selectLevels } from './levelgen/select.ts';
+import { PER_THEME, THEME_ORDER } from './levelgen/themes.ts';
 import { parSeconds } from './levelgen/par.ts';
 import { encodeRecording, executionRisk, solve } from './levelgen/solver.ts';
 import { TUTORIAL_PLANS, buildTutorialLevels } from './levelgen/tutorial.ts';
 
 export interface SolutionEntry {
   id: number;
-  /** Tipo de recorrido y obstáculos, para poder revisar la variedad de un vistazo. */
+  /** Tipo de recorrido y engaños, para poder revisar la variedad de un vistazo. */
   layout: string;
   parts: string[];
   difficulty: number;
@@ -27,22 +29,27 @@ export interface SolutionEntry {
   solutions: string[];
 }
 
-function runPool(specs: CandidateSpec[]): Promise<Candidate[]> {
+/** Versiones que se buscan de cada sala, y cuántas se prueban como mucho. */
+const WANT = 10;
+const TRIES = 60;
+
+function runPool(ids: number[], from: (id: number) => number): Promise<Map<number, Candidate[]>> {
   return new Promise((done, fail) => {
-    const results: Array<Candidate | null> = new Array(specs.length).fill(null);
-    let next = 0;
-    let finished = 0;
+    const results = new Map<number, Candidate[]>();
+    const queue = ids.slice();
     const workers = Array.from({ length: Math.min(8, availableParallelism()) }, () => {
       const w = new Worker(new URL('./levelgen/worker.ts', import.meta.url));
       const feed = () => {
-        if (next < specs.length) w.postMessage({ i: next, spec: specs[next++] });
+        const id = queue.shift();
+        if (id !== undefined) w.postMessage({ id, from: from(id), want: WANT, tries: TRIES });
       };
-      w.on('message', (m: { i: number; candidate: Candidate | null }) => {
-        results[m.i] = m.candidate;
-        if (++finished % 200 === 0) console.log(`  ${finished}/${specs.length} candidatos`);
-        if (finished === specs.length) {
+      w.on('message', (m: { id: number; good: Candidate[]; reasons: string[] }) => {
+        if (m.good.length === 0 && from(m.id) === 0) fail(new Error(`Nivel ${m.id}: ninguna versión vale. ${[...new Set(m.reasons)].join(' | ')}`));
+        results.set(m.id, m.good);
+        if (results.size % 40 === 0) console.log(`  ${results.size}/${ids.length} salas`);
+        if (results.size === ids.length) {
           workers.forEach((x) => void x.terminate());
-          done(results.filter((c): c is Candidate => c !== null));
+          done(results);
         } else feed();
       });
       w.on('error', fail);
@@ -52,16 +59,14 @@ function runPool(specs: CandidateSpec[]): Promise<Candidate[]> {
   });
 }
 
-const specs = candidateSpecs();
 const cacheFile = process.env.LEVEL_POOL_CACHE;
-let pool: Candidate[];
+let pool: Map<number, Candidate[]>;
 if (cacheFile && existsSync(cacheFile)) {
-  pool = JSON.parse(readFileSync(cacheFile, 'utf-8')) as Candidate[];
+  pool = new Map(JSON.parse(readFileSync(cacheFile, 'utf-8')) as Array<[number, Candidate[]]>);
 } else {
-  pool = await runPool(specs);
-  if (cacheFile) writeFileSync(cacheFile, JSON.stringify(pool));
+  pool = await runPool(Array.from({ length: 197 }, (_, i) => i + 4), () => 0);
+  if (cacheFile) writeFileSync(cacheFile, JSON.stringify([...pool]));
 }
-console.log(`✓ ${pool.length} de ${specs.length} candidatos se pueden terminar`);
 
 const levels: LevelDefinition[] = [];
 const solutions: SolutionEntry[] = [];
@@ -84,12 +89,22 @@ function round(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-selectLevels(pool).forEach((c, i) => {
-  const id = i + 4;
+// Si dos niveles se parecen, se construyen más versiones de los dos y se vuelve a elegir.
+const nextVersion = (id: number) => Math.max(...pool.get(id)!.map((c) => c.k)) + 1;
+let picked = selectLevels(pool, levels.slice());
+for (let round = 1; picked.alike.length > 0; round++) {
+  console.log(`  demasiado parecidos: ${picked.alike.join(', ')}`);
+  if (round > 20) throw new Error('No hay manera de que todos los niveles sean distintos.');
+  for (const [id, more] of await runPool(picked.alike, nextVersion)) pool.set(id, [...pool.get(id)!, ...more]);
+  if (cacheFile) writeFileSync(cacheFile, JSON.stringify([...pool]));
+  picked = selectLevels(pool, levels.slice());
+}
+picked.chosen.forEach((c, i) => {
+  const id = c.spec.id;
   levels.push({ ...c.def, id, name: `${id}. ${NAMES[i]}` });
   solutions.push({
     id,
-    layout: c.spec.layout,
+    layout: c.spec.room.layout,
     parts: c.parts,
     difficulty: round(c.difficulty),
     seconds: round(c.seconds),

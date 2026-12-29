@@ -9,15 +9,16 @@ import {
   GRID_COLS,
   GRID_ROWS,
   TILE_SIZE,
-  getMovingEntityBounds,
+  getActiveEntityBounds,
+  getLethalBox,
   isSolidChar,
   type LevelDefinition,
 } from '../../src/levels/LevelSchema.ts';
 import type { InputState } from '../../src/input/InputTypes.ts';
 
-/** Destino en celdas: el jugador `who` debe quedar apoyado dentro del rectángulo. */
+/** Destino en celdas: el jugador `who` debe quedar apoyado dentro del rectángulo (2: los dos, corriendo a la vez). */
 export interface PlanStep {
-  who: 0 | 1;
+  who: 0 | 1 | 2;
   col: number;
   row: number;
   w: number;
@@ -58,6 +59,7 @@ interface Snap {
   jc: number;
   jt: number[];
   pd: Record<number, number>;
+  tt: Record<number, number>;
 }
 
 export function save(sim: PhysicsSim): Snap {
@@ -76,6 +78,7 @@ export function save(sim: PhysicsSim): Snap {
     jc: s.jumpCount,
     jt: s.jumpTicks.slice(),
     pd: { ...s.pendingDelays },
+    tt: { ...sim.trapTicks },
   };
 }
 
@@ -93,6 +96,7 @@ export function restore(sim: PhysicsSim, st: Snap): void {
   s.jumpCount = st.jc;
   s.jumpTicks = st.jt.slice();
   s.pendingDelays = { ...st.pd };
+  sim.trapTicks = { ...st.tt };
 }
 
 /** El compañero que espera se queda en su sitio, compensando viento, hielo y controles espejo. */
@@ -111,9 +115,14 @@ function tooClose(sim: PhysicsSim, p: PlayerState, margin: number): boolean {
   const box = { x: p.x - margin, y: p.y - (g ? 0 : margin), w: p.w + margin * 2, h: p.h + margin };
   if (s.touchesSpike(box)) return true;
   for (const ent of sim.level.movingEntities ?? []) {
-    if (ent.kind !== 'saw') continue;
-    if (ent.triggerBit !== undefined && (sim.trapBitmask & (1 << ent.triggerBit)) === 0) continue;
-    const b = getMovingEntityBounds(ent, sim.currentTick);
+    if (ent.kind === 'platform') continue;
+    const b = getActiveEntityBounds(ent, sim.currentTick, sim.trapBitmask, sim.trapTicks);
+    if (!b) continue;
+    if (ent.kind !== 'saw') {
+      const k = getLethalBox(ent, b);
+      if (box.x < k.x + k.w && box.x + box.w > k.x && box.y < k.y + k.h && box.y + box.h > k.y) return true;
+      continue;
+    }
     const d = Math.hypot(p.x + p.w / 2 - b.x - b.w / 2, p.y + p.h / 2 - b.y - b.h / 2);
     if (d < Math.min(b.w, b.h) * 0.42 + 9 + margin + 1) return true;
   }
@@ -228,7 +237,12 @@ export function searchStep(
   const other = (1 - who) as 0 | 1;
   const shift = who === 0 ? 0 : 3;
   const oshift = 3 - shift;
-  const dynamic = (sim.level.movingEntities?.length ?? 0) + (sim.level.lasers?.length ?? 0) > 0;
+  const duo = step?.who === 2;
+  const dynamic =
+    (sim.level.movingEntities ?? []).some((e) => !e.motion) ||
+    (sim.level.lasers?.length ?? 0) > 0 ||
+    sim.level.triggers.some((t) => t.condition.type === 'onTimer');
+  const strikes = (sim.level.movingEntities ?? []).filter((e) => e.motion);
   const fields = new Map<string, Float64Array>();
   const anchor0 = sim.players[other].x;
 
@@ -249,17 +263,19 @@ export function searchStep(
     }
     return f;
   };
-  const heuristic = (): number => {
-    const p = sim.players[who];
+  const heuristic = (): number => (duo ? Math.max(cost(who), cost(other)) : cost(who));
+  const cost = (i: 0 | 1): number => {
+    const p = sim.players[i];
     const c = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((p.x + p.w / 2) / TILE_SIZE)));
     const r = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((p.y + p.h / 2) / TILE_SIZE)));
     return (field()[r * GRID_COLS + c] * TILE_SIZE) / PX_PER_TICK;
   };
-  const reached = (): boolean => {
+  const reached = (): boolean => (duo ? arrived(who) && arrived(other) : arrived(who));
+  const arrived = (i: 0 | 1): boolean => {
     if (sim.phase === 'won') return true;
     if (sim.phase !== 'playing') return false;
-    const p = sim.players[who];
-    if (!p.grounded) return false;
+    const p = sim.players[i];
+    if (!p.grounded && !sim.derived.autoJump) return false;
     if (!step) return p.inGoal;
     const cx = p.x + p.w / 2;
     const cy = p.y + p.h / 2;
@@ -291,6 +307,15 @@ export function searchStep(
     const pend = (sim as AnySim).pendingDelays as Record<number, number>;
     let pk = '';
     for (const k in pend) pk += `${k}:${pend[k] >> 3};`;
+    // Lo que se mueve tras saltar una trampa solo importa mientras dura.
+    for (const e of strikes) {
+      const at = sim.trapTicks[e.triggerBit!];
+      if (at !== undefined && sim.currentTick - at <= e.periodTicks) pk += `m${e.triggerBit}:${(sim.currentTick - at) >> 2};`;
+    }
+    if (duo) {
+      const q = sim.players[other];
+      pk += `${Math.round(q.x / 8)},${Math.round(q.y / 8)},${Math.round(q.vy / 120)}`;
+    }
     return `${Math.round(p.x / 6)},${Math.round(p.y / 6)},${Math.round(p.vy / 90)},${
       p.onIce ? Math.round(p.vx / 50) : ''
     },${p.grounded ? 1 : 0}${p.coyoteTimer > 0 ? 1 : 0}${p.prevJump ? 1 : 0},${sim.trapBitmask},${pk},${
@@ -323,7 +348,7 @@ export function searchStep(
       for (let t = 0; t < DECISION_TICKS; t++) {
         const ox = sim.players[other].x;
         if (Math.abs(ox - anchor) > 60) anchor = ox; // intercambio o plataforma
-        const b = (act << shift) | (holdByte(sim, other, anchor) << oshift);
+        const b = (act << shift) | ((duo ? act : holdByte(sim, other, anchor)) << oshift);
         const [a, c] = inputsFromByte(b);
         sim.step(a, c, FIXED_DT);
         bytes.push(b);
@@ -331,7 +356,7 @@ export function searchStep(
           done = true;
           break;
         }
-        if (sim.phase !== 'playing' || tooClose(sim, sim.players[who], margin)) {
+        if (sim.phase !== 'playing' || tooClose(sim, sim.players[who], margin) || (duo && tooClose(sim, sim.players[other], margin))) {
           dead = true;
           break;
         }
@@ -367,6 +392,11 @@ export function searchFinish(sim: PhysicsSim, first: 0 | 1, opts?: SearchOptions
   return sim.phase === 'won' ? rec : null;
 }
 
+function leader(step: PlanStep, swapRoles: boolean): 0 | 1 {
+  const own = step.who === 1 ? 1 : 0;
+  return (swapRoles ? 1 - own : own) as 0 | 1;
+}
+
 export function solve(
   level: LevelDefinition,
   plan: PlanStep[],
@@ -381,7 +411,7 @@ export function solve(
   }
   if (sim.phase !== 'playing') return { failedAt: -1 };
   for (let i = 0; i < plan.length && sim.phase === 'playing'; i++) {
-    const who = (swapRoles ? 1 - plan[i].who : plan[i].who) as 0 | 1;
+    const who = leader(plan[i], swapRoles);
     const r = searchStep(sim, who, plan[i], opts);
     if (!r) return { failedAt: i };
     rec.push(...r);
@@ -471,15 +501,16 @@ export function surpriseDeaths(level: LevelDefinition, plan: PlanStep[]): number
     ...level,
     triggers: level.triggers.map((tr, i) => {
       const benign =
-        tr.condition.type === 'onButtonPress' ||
+        (tr.condition.type === 'onButtonPress' && tr.action.type !== 'spawnSpikes') ||
         tr.condition.type === 'onButtonRelease' ||
         tr.action.type === 'moveGoal' ||
         known.has(i);
       return benign ? tr : { ...tr, action: { type: 'removeTiles' as const, tiles: [] } };
     }),
-    movingEntities: (level.movingEntities ?? []).filter(
-      (e) => e.triggerBit === undefined || known.has(e.triggerBit)
-    ),
+    movingEntities: (level.movingEntities ?? [])
+      .filter((e) => e.triggerBit === undefined || (e.motion && !e.hidden) || known.has(e.triggerBit))
+      // Lo que aún no han visto moverse parece un pincho, un techo o una plataforma cualquiera.
+      .map((e) => (e.motion && !known.has(e.triggerBit!) ? { ...e, toCol: e.fromCol, toRow: e.fromRow } : e)),
   });
   const real = new PhysicsSim(level);
   for (let i = 0; i < 20; i++) real.step(INPUTS[0], INPUTS[0], FIXED_DT);
@@ -488,7 +519,7 @@ export function surpriseDeaths(level: LevelDefinition, plan: PlanStep[]): number
   let finisher = 0;
   for (const step of steps) {
     if (real.phase !== 'playing') break;
-    const who = step ? step.who : ((finisher++ % 2) as 0 | 1);
+    const who = step ? leader(step, false) : ((finisher++ % 2) as 0 | 1);
     if (!step && real.players[who].inGoal) continue;
     const checkpoint = save(real);
     let ok = false;
@@ -499,7 +530,14 @@ export function surpriseDeaths(level: LevelDefinition, plan: PlanStep[]): number
       const r = searchStep(mind, who, step, { maxNodes: 5000 });
       // Si en el mapa imaginado no hay ruta, juega con el real (ya ha visto el problema).
       const route = r ?? searchStep(real, who, step);
-      if (!route) return null;
+      if (!route) {
+        if (attempt === 0) return null;
+        // Han acabado en un sitio sin salida: reinician sabiendo ya todo lo que hay.
+        deaths++;
+        restore(real, checkpoint);
+        level.triggers.forEach((_, i) => known.add(i));
+        continue;
+      }
       restore(real, st);
       for (const b of route) {
         const [a, c] = inputsFromByte(b);
@@ -522,12 +560,11 @@ export function surpriseDeaths(level: LevelDefinition, plan: PlanStep[]): number
         restore(real, checkpoint);
         if (!learned) level.triggers.forEach((_, i) => known.add(i));
       } else {
-        const p = real.players[who];
-        const cx = (p.x + p.w / 2) / TILE_SIZE;
-        const cy = (p.y + p.h / 2) / TILE_SIZE;
-        ok = step
-          ? cx > step.col && cx < step.col + step.w && cy > step.row && cy < step.row + step.h
-          : p.inGoal;
+        ok = (step?.who === 2 ? real.players : [real.players[who]]).every((p) => {
+          const cx = (p.x + p.w / 2) / TILE_SIZE;
+          const cy = (p.y + p.h / 2) / TILE_SIZE;
+          return step ? cx > step.col && cx < step.col + step.w && cy > step.row && cy < step.row + step.h : p.inGoal;
+        });
         if (!ok && !learned) level.triggers.forEach((_, i) => known.add(i));
       }
     }

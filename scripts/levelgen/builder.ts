@@ -3,6 +3,7 @@ import {
   GRID_COLS,
   GRID_ROWS,
   type ButtonDef,
+  type DecoyDef,
   type LaserDef,
   type LevelDefinition,
   type MovingEntityDef,
@@ -44,6 +45,7 @@ export class Level {
   buttons: ButtonDef[] = [];
   movers: MovingEntityDef[] = [];
   lasers: LaserDef[] = [];
+  decoys: DecoyDef[] = [];
   plan: PlanStep[] = [];
   spawns = { p1: { col: 2, row: 13 }, p2: { col: 3, row: 13 } };
   used: string[] = [];
@@ -81,7 +83,7 @@ export class Level {
   /** Copia de seguridad para deshacer un obstáculo que no cabe. */
   mark(): () => void {
     const g = this.grid.map((r) => r.slice());
-    const n = [this.triggers.length, this.buttons.length, this.movers.length, this.lasers.length, this.plan.length];
+    const n = [this.triggers.length, this.buttons.length, this.movers.length, this.lasers.length, this.plan.length, this.decoys.length];
     return () => {
       this.grid = g;
       this.triggers.length = n[0];
@@ -89,6 +91,7 @@ export class Level {
       this.movers.length = n[2];
       this.lasers.length = n[3];
       this.plan.length = n[4];
+      this.decoys.length = n[5];
     };
   }
   goal(col: number, row: number): void {
@@ -105,6 +108,7 @@ export class Level {
       buttons: this.buttons,
       ...(this.movers.length ? { movingEntities: this.movers } : {}),
       ...(this.lasers.length ? { lasers: this.lasers } : {}),
+      ...(this.decoys.length ? { decoys: this.decoys } : {}),
       triggers: this.triggers,
     };
   }
@@ -168,7 +172,7 @@ export class Lane {
     h: number,
     action: TriggerAction,
     delay = 0,
-    o: { who?: 'any' | 'both'; once?: boolean } = {}
+    o: { who?: 'any' | 'both' | 'p1' | 'p2'; once?: boolean } = {}
   ): number {
     return this.L.trig(
       { type: 'onZoneEnter', rect: this.rect(dx, dy, w, h), who: o.who ?? 'any' },
@@ -205,14 +209,15 @@ export class Lane {
     this.fill(dx, dy, w, 1, ch);
   }
   mover(
-    kind: 'platform' | 'saw',
+    kind: MovingEntityDef['kind'],
     a: [number, number],
     b: [number, number],
     w: number,
     h: number,
     periodTicks: number,
     phaseTicks = 0,
-    triggerBit?: number
+    triggerBit?: number,
+    extra: Pick<MovingEntityDef, 'motion' | 'hidden' | 'dir'> = {}
   ): void {
     const conv = ([dx, dy]: [number, number]) => ({
       col: this.dir > 0 ? this.x0 + dx : this.x0 - dx - w + 1,
@@ -232,7 +237,39 @@ export class Lane {
       periodTicks,
       phaseTicks,
       ...(triggerBit !== undefined ? { triggerBit } : {}),
+      ...extra,
     });
+  }
+  /** Algo que se mueve una vez cuando alguien pisa `z`; espera quieto (o invisible) en `a`. */
+  launch(
+    kind: MovingEntityDef['kind'],
+    z: [number, number, number, number],
+    delay: number,
+    a: [number, number],
+    b: [number, number],
+    size: [number, number],
+    ticks: number,
+    extra: Pick<MovingEntityDef, 'motion' | 'hidden'> & { dir?: 'up' | 'down' | 'ahead' | 'back'; once?: boolean } = {}
+  ): number {
+    const bit = this.zone(...z, { type: 'removeTiles', tiles: [] }, delay, { once: extra.once ?? true });
+    const side = extra.dir === 'ahead' ? this.dir : -this.dir;
+    const dir = extra.dir === 'ahead' || extra.dir === 'back' ? (side > 0 ? 'right' : 'left') : extra.dir;
+    this.mover(kind, a, b, size[0], size[1], ticks, 0, bit, {
+      motion: extra.motion ?? 'once',
+      ...(extra.hidden ? { hidden: true } : {}),
+      ...(dir ? { dir } : {}),
+    });
+    return bit;
+  }
+  /** Cambio de suelo: abre fosos con pinchos en unas columnas y rellena otras. Cada par es [dx, ancho]. */
+  shift(open: Array<[number, number]>, close: Array<[number, number]> = []): TriggerAction {
+    const deep = this.deep >= 3;
+    return {
+      type: 'setTiles',
+      solid: close.map(([dx, w]) => (deep ? this.rect(dx, -2, w, 3) : this.rect(dx, 0, w, 1))),
+      open: deep ? open.map(([dx, w]) => this.rect(dx, -1, w, 2)) : [],
+      spikes: open.map(([dx, w]) => this.rect(dx, deep ? -2 : 0, w, 1)),
+    };
   }
   laser(o: 'h' | 'v', dx: number, dy: number, length: number, on: number, off: number, offset = 0): void {
     const r = o === 'h' ? this.rect(dx, dy, length, 1) : this.rect(dx, dy, 1, length);
@@ -251,7 +288,7 @@ export class Lane {
   button(dx: number, dy = 1): string {
     return this.L.button(this.col(dx), this.f - dy);
   }
-  go(who: 0 | 1, dx: number, w = 1, dy = 1, h = 2): void {
+  go(who: 0 | 1 | 2, dx: number, w = 1, dy = 1, h = 2): void {
     const r = this.rect(dx, dy, w, h);
     this.L.plan.push({ who, col: r.col, row: r.row, w, h });
   }

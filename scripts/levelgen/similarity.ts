@@ -1,8 +1,14 @@
 /** Medidas de parecido entre niveles, usadas al elegirlos y al verificarlos. */
-import { GRID_COLS, GRID_ROWS, type LevelDefinition } from '../../src/levels/LevelSchema.ts';
+import { GRID_COLS, GRID_ROWS, type LevelDefinition, type TileRect } from '../../src/levels/LevelSchema.ts';
 
 /** Celdas que deben cambiar, como mínimo, entre dos niveles cualesquiera (también en espejo). */
-export const MIN_DIFFERENT_TILES = 60;
+export const MIN_DIFFERENT_TILES = 50;
+/** Las 5 salas de una serie juegan a parecerse: el truco está en que la trampa ya no es la misma. */
+export const MIN_DIFFERENT_TILES_IN_DOOR = 40;
+
+export function sameDoor(a: number, b: number): boolean {
+  return Math.floor((a - 1) / 5) === Math.floor((b - 1) / 5);
+}
 
 const MIRROR: Record<string, string> = { '<': '>', '>': '<' };
 
@@ -23,19 +29,15 @@ export function tileDistance(a: string[], b: string[]): number {
 
 /** Firma de trampas: qué pasa, con qué condición y en qué orden, sin posiciones absolutas ni espejo. */
 export function trapSignature(l: LevelDefinition): string {
+  const sizes = (rects: TileRect[] = []) => rects.map((q) => `${q.w ?? 1}x${q.h ?? 1}`).join('+');
   const parts = l.triggers.map((t) => {
-    const tiles = 'tiles' in t.action ? t.action.tiles.map((q) => `${q.w ?? 1}x${q.h ?? 1}`).join('+') : '';
+    const a = t.action;
+    let tiles = '';
+    if (a.type === 'setTiles') tiles = [a.open, a.solid, a.spikes, a.bounce].map(sizes).join('/');
+    else if ('tiles' in a) tiles = sizes(a.tiles);
     return `${t.condition.type}>${t.action.type}${tiles}`;
   });
   const movers = (l.movingEntities ?? []).map((m) => `${m.kind}${Math.abs(m.toCol - m.fromCol)}/${Math.abs(m.toRow - m.fromRow)}`);
   const lasers = (l.lasers ?? []).map((m) => `${m.orientation}${m.length}`);
   return [...parts, ...movers, ...lasers].join(',');
-}
-
-export function jaccard(a: readonly string[], b: readonly string[]): number {
-  const A = new Set(a);
-  const B = new Set(b);
-  let inter = 0;
-  for (const x of A) if (B.has(x)) inter++;
-  return inter / (A.size + B.size - inter || 1);
 }
