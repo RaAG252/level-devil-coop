@@ -18,8 +18,10 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 
 ## 2. Motor físico e invariantes (`src/engine/`)
 - **Fixed timestep determinista:** `FIXED_DT = 1 / 60` (60 Hz), con clamp de frame `maxFrameDt = 0.1 s` para evitar espiral de la muerte.
+- **Se dibuja entre ticks (`src/game/FrameBlend.ts`):** la pantalla puede ir a 90 o 120 Hz. Jugadores, plataformas y trampas se dibujan en un punto intermedio entre los dos últimos ticks, nunca en el último tal cual, o irían a tirones en los dos móviles. `simTick` puede llegar con decimales al `Renderer`.
+- **Capas fijas en `Renderer`:** fondo, rejilla, título y bloques se dibujan una vez y se reutilizan hasta que cambia el nivel, `derived` o el tamaño. Lo que se mueva o parpadee no puede ir en ellas.
 - **Host-authoritative:** solo el Host decide trampas, muertes y victoria. El Invitado ejecuta el mismo `PhysicsSim` **únicamente para predecir** (`src/game/GuestPredictor.ts`): parte de cada snapshot y repite encima los inputs que el Host aún no ha confirmado. Nunca comparar la posición actual del Invitado con la de un snapshot sin repetir esos inputs: el snapshot es más antiguo y el jugador iría a tirones.
-- **Cómo ve el Invitado al Host (`src/game/PartnerView.ts`):** se dibuja lo que P1 hizo de verdad, con el retraso mínimo que absorbe la irregularidad de la red. No dibujar su posición prevista: cada giro o frenada se vería pasarse de largo y volver. La prevista solo se usa en la física y cuando uno está sobre el otro.
+- **Cómo ve el Invitado al Host (`src/game/PartnerView.ts`):** se dibuja lo que P1 hizo de verdad, con el retraso mínimo que absorbe la irregularidad de la red. No dibujar su posición prevista: cada giro o frenada se vería pasarse de largo y volver. La prevista solo se usa en la física y cuando uno está sobre el otro, y entonces las correcciones mueven a los dos juntos.
 - **Estado nuevo en `PhysicsSim`:** si influye en ticks futuros, debe viajar en `exportNetState`/`importNetState`, o el Invitado dejará de predecir igual que el Host.
 - **Game feel táctil:** *coyote time* de `100 ms` y *jump buffering* de `100 ms` obligatorios.
 - **Mecánica cooperativa clave:** colisión sólida *one-way* superior entre jugadores (`P1` y `P2`) para poder subirse a la cabeza del compañero, transportando horizontalmente (y verticalmente al subir) al jugador superior con resolución contra paredes.
@@ -63,17 +65,19 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 ## 5. Capa multijugador desacoplada (`src/net/`)
 - Todo transporte implementa `GameTransport.ts`.
 - **Protocolo compacto en texto plano terminado en `\n`:**
-  - Invitado → Host (al cambiar input y a `30 Hz`): `I|<left>|<right>|<jump>|<primerTick>|<inputs sin confirmar, un dígito por tick>\n`. El Host aplica uno por tick (`InputQueue.ts`).
-  - Host → Invitado (`30 Hz`): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>|<tick>|...\n` seguido del resto del estado de la simulación (`encodeSnapshot`). Los campos nuevos se añaden al final: la v1.3.0 y anteriores ignoran lo que no conocen, y con ellas el Invitado solo interpola.
-  - Ambos van por `sendFast` (pueden perderse o desordenarse); los eventos, por `send` (garantizado).
-  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>|<jugador>|<x>|<y>\n`, `E|WIN|<ticks>\n`, `E|VER|<version>\n`, `E|RST\n`, `E|PRG|<unlockedLevel>|<name>\n`.
+  - Invitado → Host (cada tick, o cada dos si `everyTick` es falso): `I|<left>|<right>|<jump>|<primerTick>|<inputs sin confirmar, un dígito por tick>\n`. El Host aplica uno por tick (`InputQueue.ts`).
+  - Host → Invitado (misma frecuencia): `S|<p1x>,<p1y>,<p2x>,<p2y>|<trapBitmask>|<tick>|...\n` seguido del resto del estado de la simulación (`encodeSnapshot`). Los campos nuevos se añaden al final: la v1.3.0 y anteriores ignoran lo que no conocen, y con ellas el Invitado solo interpola.
+  - Ambos van por `sendFast` (pueden perderse o desordenarse); los eventos, por `send` (garantizado). Con la red atascada, lo que va por `sendFast` se descarta o se sustituye por lo más reciente: nunca debe hacer cola.
+  - Eventos fiables: `E|LVL|<id>\n`, `E|DIE|<deaths>|<jugador>|<x>|<y>\n`, `E|WIN|<ticks>\n`, `E|VER|<version>\n`, `E|RST\n`, `E|BYE\n` (salida a propósito: el otro vuelve al menú sin esperar reconexión), `E|PRG|<unlockedLevel>|<name>\n`.
 - **Online (`PeerJSTransport.ts`):** WebRTC DataChannel vía PeerJS con código corto de 4 letras (`ldcoop-` como prefijo interno), más un segundo canal sin reenvíos para `sendFast`.
 - **Versiones:** cada móvil envía `E|VER` siempre antes de `E|PRG`. Si llega `PRG` sin `VER`, el otro lleva la v1.3.1 o anterior. Si no coinciden, se pausa y se avisa, pero se puede jugar.
 - **Reconexión (`Reconnector.ts`, `startReconnectWindow` en `main.ts`):** 120 s con un plazo único que ningún fallo alarga. El corte se detecta por el cierre del canal o por 6,5 s sin recibir nada (`onLinkSilent`), porque WebRTC puede tardar medio minuto en avisar.
   - La sala se reabre con el mismo código **y el mismo token** (`PeerRoom`): tras un corte el servidor sigue dando el código por ocupado y sin el token lo rechaza.
   - Cada intento usa un transporte nuevo; los avisos de un transporte ya cerrado no deben llegar a la partida.
   - Al volver, el Host repite `E|WIN` si el nivel estaba ganado, por si el corte se lo llevó.
-- **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI.
+- **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI. Se envía cada tick solo cuando Nearby ya ha pasado de Bluetooth a Wi-Fi.
+- **Wi-Fi en baja latencia:** mientras hay partida, `setWifiLowLatency` mantiene despierta la radio (`WifiLock`); hay que soltarlo siempre al desconectar.
+- **Diagnóstico:** el menú `☰` muestra el camino de los datos (`route()`) y la ida y vuelta medida con los latidos.
 - **Pruebas de red:** `npm run verify` juega los 200 niveles con retraso simulado (`scripts/verify-net.ts`). Probar con dos pestañas en el mismo ordenador no sirve: no hay retraso.
 
 ## 6. Android y auto-actualización
@@ -85,4 +89,4 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
   - Comprobación silenciosa al arrancar (solo si `navigator.onLine`, timeout `4 s`, sin bloquear el menú) y manual mediante botón `"Buscar actualizaciones"`.
   - Comparación SemVer real contra `releases/latest` de GitHub.
   - Descarga con eventos `downloadProgress` (`0–100 %`), permiso `REQUEST_INSTALL_PACKAGES` y fallback automático a `ACTION_MANAGE_UNKNOWN_APP_SOURCES` o navegador.
-- **CI/CD:** `.github/workflows/release-apk.yml` publica `level-devil-coop-v<VERSION>.apk` en cada tag `v*.*.*` o `workflow_dispatch`, firmando con release keystore si los 4 secretos existen o compilando `assembleDebug` como respaldo. Antes ejecuta `npm run verify`: si falla, no se publica nada.
+- **CI/CD:** `.github/workflows/release-apk.yml` publica `level-devil-coop-v<VERSION>.apk` en cada tag `v*.*.*` o `workflow_dispatch`, firmando con release keystore si los 4 secretos existen o compilando `assembleDebug` como respaldo. Antes ejecuta `npm run verify`: si falla, no se publica nada. `check.yml` hace esas pruebas y compila el código Android en cada pull request, sin publicar.

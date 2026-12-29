@@ -2,11 +2,13 @@ import { FIXED_DT, PhysicsSim, type PredictOptions, type SimEvent } from '../eng
 import { emptyInput, inputFromBits, inputToBits, type InputState } from '../input/InputTypes.ts';
 import type { LevelDefinition } from '../levels/LevelSchema.ts';
 import type { SnapshotDetail } from '../net/GameTransport.ts';
+import { betweenTicks, tickBetween } from './FrameBlend.ts';
 
 /** Con más ticks sin confirmar (0,75 s) la red está cortada: esperar en vez de inventar. */
 const MAX_UNACKED = 45;
 /** Tiempo en el que se disimula una corrección del Host. */
 const SMOOTH_TAU_S = 0.07;
+const CONTACT_TAU_S = 0.02;
 /** Distancias (px) a las que los jugadores se tratan como apilados. */
 const STACK_REACH_X = 10;
 const STACK_REACH_Y = 60;
@@ -29,6 +31,8 @@ export class GuestPredictor {
     { x: 0, y: 0 },
     { x: 0, y: 0 },
   ];
+  /** Dónde estaba todo un tick antes: se dibuja entre ese instante y el actual. */
+  private prev = { tick: 0, players: [{ x: 0, y: 0 }, { x: 0, y: 0 }] };
   private latest: SnapshotDetail | null = null;
   private pending = false;
   private run: number | null = null;
@@ -86,6 +90,7 @@ export class GuestPredictor {
     }
     this.p1Input = snap.p1Input;
     const p1 = snap.state.players[0];
+    this.rememberPose();
     this.options = { confirmedP1: { x: p1.x, y: p1.y, w: this.sim.players[0].w, h: this.sim.players[0].h } };
     for (const bits of this.unacked) this.stepOnce(inputFromBits(bits));
 
@@ -101,6 +106,7 @@ export class GuestPredictor {
 
   /** Un tick local con el input recién leído: respuesta inmediata, sin esperar al Host. */
   public advance(input: InputState): SimEvent[] {
+    this.rememberPose();
     if (this.unacked.length >= MAX_UNACKED) return [];
     this.unacked.push(inputToBits(input));
     this.nextSeq++;
@@ -110,7 +116,12 @@ export class GuestPredictor {
   private stepOnce(input: InputState): SimEvent[] {
     // Si aquí P2 ya ha muerto, se queda donde está hasta que el Host lo confirme
     if (this.sim.phase !== 'playing') return [];
+    this.rememberPose();
     return this.sim.step(this.p1Input, input, FIXED_DT, this.options);
+  }
+
+  private rememberPose(): void {
+    this.prev = { tick: this.sim.currentTick, players: this.sim.players.map(({ x, y }) => ({ x, y })) };
   }
 
   /** Inputs que el Host no ha confirmado: se reenvían todos, así una pérdida se repara sola. */
@@ -124,6 +135,18 @@ export class GuestPredictor {
       o.x *= k;
       o.y *= k;
     }
+    if (this.isTouching()) {
+      // Uno apoyado en el otro: que la corrección los mueva juntos, sin hueco ni solape entre ellos
+      const [partner, own] = this.offsets;
+      const join = 1 - Math.exp(-frameDt / CONTACT_TAU_S);
+      partner.x += (own.x - partner.x) * join;
+      partner.y += (own.y - partner.y) * join;
+    }
+  }
+
+  private isTouching(): boolean {
+    const [a, b] = this.sim.players;
+    return Math.abs(a.x - b.x) < a.w && Math.abs(Math.abs(a.y - b.y) - a.h) < 1;
   }
 
   /** Un jugador está encima del otro, o puede caerle encima en breve. */
@@ -134,8 +157,13 @@ export class GuestPredictor {
     return gapX < STACK_REACH_X && gapY > -STACK_SINK && gapY < STACK_REACH_Y;
   }
 
-  public displayed(i: 0 | 1): { x: number; y: number } {
-    const p = this.sim.players[i];
+  /** `alpha`: fracción transcurrida del tick actual, de 0 a 1. */
+  public displayed(i: 0 | 1, alpha = 1): { x: number; y: number } {
+    const p = betweenTicks(this.prev.players[i], this.sim.players[i], alpha);
     return { x: p.x + this.offsets[i].x, y: p.y + this.offsets[i].y };
+  }
+
+  public displayedTick(alpha: number): number {
+    return tickBetween(this.prev.tick, this.sim.currentTick, alpha);
   }
 }
