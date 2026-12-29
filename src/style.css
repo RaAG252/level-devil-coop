@@ -503,6 +503,16 @@ body {
   background: rgba(22, 19, 18, 0.85);
 }
 
+.theme-card.soon {
+  border-style: dashed;
+  cursor: default;
+}
+
+.theme-card-soon {
+  color: var(--theme-accent);
+  letter-spacing: 0.08em;
+}
+
 .theme-card-top {
   display: flex;
   align-items: center;
