@@ -29,8 +29,8 @@ export interface PlayerProfile {
 interface StoredProgressData {
   version: 2;
   activeP1Id: string;
-  /** '__same__' significa que en modo Local ambos comparten el perfil principal del dispositivo. */
-  activeP2Id: string;
+  /** El jugador ya ha elegido su nombre en este dispositivo. Falta en datos de la v1.4.0 y anteriores. */
+  nameChosen?: boolean;
   profiles: PlayerProfile[];
 }
 
@@ -40,7 +40,7 @@ export interface KeyValueStorage {
 }
 
 const STORAGE_KEY = 'ldcoop_profiles_v1';
-export const SAME_PROFILE_ID = '__same__';
+const DEFAULT_NAME = /^Jugador \d+$/;
 
 function createMemoryStorage(): KeyValueStorage {
   const map = new Map<string, string>();
@@ -63,7 +63,6 @@ function createDefaultData(): StoredProgressData {
   return {
     version: 2,
     activeP1Id: 'p1',
-    activeP2Id: SAME_PROFILE_ID,
     profiles: [
       { id: 'p1', name: 'Jugador 1', unlockedLevel: 1, completed: {}, bestDeaths: {}, bestTimeS: {}, stats: {} },
     ],
@@ -148,12 +147,7 @@ export class ProgressStore {
     const activeP1Id = profiles.some((p) => p.id === parsed.activeP1Id)
       ? String(parsed.activeP1Id)
       : profiles[0].id;
-    const rawP2 = parsed.activeP2Id;
-    const activeP2Id =
-      rawP2 === SAME_PROFILE_ID || (typeof rawP2 === 'string' && profiles.some((p) => p.id === rawP2))
-        ? rawP2
-        : SAME_PROFILE_ID;
-    return { version: 2, activeP1Id, activeP2Id, profiles };
+    return { version: 2, activeP1Id, nameChosen: parsed.nameChosen === true, profiles };
   }
 
   private load(): StoredProgressData {
@@ -190,27 +184,24 @@ export class ProgressStore {
     return this.getProfile(this.data.activeP1Id);
   }
 
-  public getActiveP2Id(): string {
-    return this.data.activeP2Id;
+  /** Primer arranque, o progreso de una versión anterior que nunca pasó del nombre genérico. */
+  public needsName(): boolean {
+    return this.data.nameChosen !== true && DEFAULT_NAME.test(this.getActiveP1().name);
   }
 
-  public getActiveP2(): PlayerProfile {
-    if (this.data.activeP2Id === SAME_PROFILE_ID) {
-      return this.getActiveP1();
-    }
-    return this.getProfile(this.data.activeP2Id);
+  /** Pone nombre al perfil activo, conservando su progreso. Devuelve false si el nombre está vacío. */
+  public setPlayerName(rawName: string): boolean {
+    const clean = rawName.trim().slice(0, 20).trim();
+    if (!clean) return false;
+    this.getActiveP1().name = clean;
+    this.data.nameChosen = true;
+    this.save();
+    return true;
   }
 
   public setActiveP1(id: string): void {
     if (this.data.profiles.some((p) => p.id === id)) {
       this.data.activeP1Id = id;
-      this.save();
-    }
-  }
-
-  public setActiveP2(id: string): void {
-    if (id === SAME_PROFILE_ID || this.data.profiles.some((p) => p.id === id)) {
-      this.data.activeP2Id = id;
       this.save();
     }
   }
@@ -230,15 +221,6 @@ export class ProgressStore {
     this.data.profiles.push(profile);
     this.save();
     return profile;
-  }
-
-  public renameProfile(id: string, rawName: string): void {
-    const p = this.data.profiles.find((x) => x.id === id);
-    if (!p) return;
-    const clean = rawName.trim().slice(0, 20);
-    if (!clean) return;
-    p.name = clean;
-    this.save();
   }
 
   public recordLevelCompletion(profileId: string, levelId: number, deaths: number, timeS?: number): PlayerProfile {

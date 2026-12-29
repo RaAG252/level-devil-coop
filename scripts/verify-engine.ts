@@ -261,6 +261,27 @@ assert.deepEqual(starBackup.getActiveP1(), me(), 'El backup conserva estrellas y
 const oldBackup = { version: 2, activeP1Id: 'a', activeP2Id: '__same__', profiles: [{ id: 'a', name: 'Ana', completed: { 1: true }, bestDeaths: { 1: 0 } }] };
 assert.equal(starBackup.importBackupJson(JSON.stringify(oldBackup)).ok, true);
 assert.deepEqual(Object.values(starBackup.getStars(starBackup.getActiveP1(), 1, 20)), [true, true, false], 'El progreso de la v1.3.1 conserva sus estrellas');
+
+// Nombre del jugador: se pide una sola vez y nunca toca el progreso
+const nameDisk = new Map<string, string>();
+const disk = { getItem: (k: string) => nameDisk.get(k) ?? null, setItem: (k: string, v: string) => void nameDisk.set(k, v) };
+const fresh = new ProgressStore(200, disk);
+assert.equal(fresh.needsName(), true, 'El primer arranque pide el nombre');
+assert.equal(fresh.setPlayerName('   '), false, 'Un nombre vacío no vale');
+assert.equal(fresh.needsName(), true);
+assert.equal(fresh.setPlayerName('  Jugador 1 '), true);
+assert.equal(new ProgressStore(200, disk).needsName(), false, 'Una vez elegido no se vuelve a pedir, aunque sea el genérico');
+assert.equal(starBackup.needsName(), false, 'Quien ya tenía nombre no lo vuelve a escribir');
+const generic = { id: 'p1', name: 'Jugador 1', completed: { 1: true, 2: true }, bestDeaths: { 1: 0 }, bestTimeS: { 1: 5 }, stats: { 1: { deaths: 3, timeS: 40, wins: 1 } } };
+nameDisk.set('ldcoop_profiles_v1', JSON.stringify({ version: 2, activeP1Id: 'p1', activeP2Id: 'b', profiles: [generic, { ...generic, id: 'b', name: 'Berta' }] }));
+const updated = new ProgressStore(200, disk);
+assert.equal(updated.needsName(), true, 'Al actualizar con el nombre genérico se pide el nombre');
+updated.setPlayerName('Mateo');
+const reopened = new ProgressStore(200, disk);
+assert.deepEqual(reopened.getActiveP1(), { ...generic, name: 'Mateo', unlockedLevel: 3 }, 'Poner nombre conserva progreso, récords y estadísticas');
+assert.deepEqual(reopened.getProfiles().map((p) => p.name), ['Mateo', 'Berta'], 'El antiguo perfil de J2 no se pierde');
+console.log('✓ Nombre del jugador en el primer arranque verificado');
+
 const expectedPars = (JSON.parse(readFileSync(resolve(process.cwd(), 'scripts/level-solutions.json'), 'utf-8')) as Array<{ solutions: string[] }>).map((s) => parSeconds(s.solutions[0]));
 assert.deepEqual(JSON.parse(readFileSync(resolve(process.cwd(), 'src/levels/par-times.json'), 'utf-8')), expectedPars, 'par-times.json no corresponde a los niveles: npm run generate-levels');
 console.log('✓ Estrellas, tiempos objetivo y estadísticas por nivel verificados');
