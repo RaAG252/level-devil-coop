@@ -39,6 +39,8 @@
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Wi-Fi en baja latencia durante la partida (WifiLock) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Google Nearby Connections (Android 10 - Android 15+) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />

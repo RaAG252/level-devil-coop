@@ -10,6 +10,7 @@ import type { TouchControls } from '../input/TouchControls.ts';
 import { LEVELS, TOTAL_LEVELS, getLevelById } from '../levels/index.ts';
 import { TILE_SIZE, type LevelDefinition } from '../levels/LevelSchema.ts';
 import {
+  encodeByeEvent,
   encodeDieEvent,
   encodeHeartbeat,
   encodeInput,
@@ -23,10 +24,12 @@ import {
   encodeWinEvent,
   parseMessage,
   type GameTransport,
+  type LinkRoute,
   type PingKind,
   type SnapshotDetail,
 } from '../net/GameTransport.ts';
 import { InputQueue } from '../net/InputQueue.ts';
+import { betweenTicks, tickBetween } from './FrameBlend.ts';
 import { GuestPredictor } from './GuestPredictor.ts';
 import { PartnerView } from './PartnerView.ts';
 
@@ -52,6 +55,8 @@ export interface SessionHudCallbacks {
   onPlayed?: (levelId: number, timeS: number, deaths: number, mode: SessionMode) => void;
   /** Hace demasiado que no llega nada del otro móvil, aunque el canal parezca abierto. */
   onLinkSilent?: () => void;
+  /** El otro jugador ha salido de la partida a propósito. */
+  onRemoteLeft?: () => void;
 }
 
 interface NetSnapshotSample {
@@ -64,8 +69,6 @@ interface NetSnapshotSample {
   tick: number;
 }
 
-/** 30 Hz, con margen para que un frame algo adelantado no pierda su turno. */
-const NET_SEND_INTERVAL_MS = 1000 / 30 - 4;
 /** Solo con un Host 1.3.0 o anterior, cuyos snapshots no permiten predecir. */
 const LEGACY_INTERP_DELAY_MS = 70;
 const HEARTBEAT_MS = 2000;
@@ -112,7 +115,10 @@ export class GameSession {
   private snapshotSerial = 0;
   private hostRun = 0;
   private lastSentGuestInput: InputState = emptyInput();
-  private lastGuestSendMs = 0;
+  private lastGuestSendTick = 0;
+  /** Latidos sin respuesta y lo que tardaron los últimos en ir y volver. */
+  private pingSentMs = 0;
+  private pingTimes: number[] = [];
   private lastHeartbeatMs = 0;
   private lastHeardMs = 0;
   private remoteVersion: string | null = null;
@@ -127,6 +133,11 @@ export class GameSession {
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private accumulator = 0;
+  private prevTick = 0;
+  private prevPose = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
   private elapsedS = 0;
   private running = false;
 
@@ -215,11 +226,29 @@ export class GameSession {
   public setPaused(paused: boolean, syncNet = true): void {
     if (this.localPaused === paused) return;
     this.localPaused = paused;
-    this.accumulator = 0;
     if (syncNet && this.transport && (this.mode === 'host' || this.mode === 'guest')) {
       this.transport.send(encodePauseEvent(paused));
     }
     this.notifyHud();
+  }
+
+  /** Mensaje de despedida que el transporte debe enviar al cerrarse, si hay partida en red. */
+  public farewell(): string | undefined {
+    return this.transport ? encodeByeEvent() : undefined;
+  }
+
+  /** Estado de la conexión, para enseñarlo en el menú de pausa. `pingMs`: ida y vuelta. */
+  public async linkInfo(): Promise<{ pingMs: number | null; route: LinkRoute } | null> {
+    if (!this.transport) return null;
+    const sorted = this.pingTimes.slice().sort((a, b) => a - b);
+    return { pingMs: sorted.length ? sorted[sorted.length >> 1] : null, route: await this.transport.route() };
+  }
+
+  private handlePong(): void {
+    if (this.pingSentMs === 0) return;
+    this.pingTimes.push(performance.now() - this.pingSentMs);
+    if (this.pingTimes.length > 9) this.pingTimes.shift();
+    this.pingSentMs = 0;
   }
 
   public sendProgress(unlockedLevel: number, playerName: string): void {
@@ -264,13 +293,14 @@ export class GameSession {
     this.transport = null;
     this.reportPlayed();
     this.localPaused = true;
-    this.accumulator = 0;
     this.notifyHud();
   }
 
   private introduce(transport: GameTransport, me?: { unlockedLevel: number; playerName: string }): void {
     this.remoteVersion = null;
     this.lastHeartbeatMs = this.lastHeardMs = performance.now();
+    this.pingSentMs = 0;
+    this.pingTimes = [];
     transport.send(encodeVersionEvent(APP_CONFIG.appVersion));
     if (me) transport.send(encodeProgressEvent(me.unlockedLevel, me.playerName));
   }
@@ -361,6 +391,7 @@ export class GameSession {
         else this.guestInputs.pushLegacy(msg.input);
       } else if (msg.kind === 'heartbeat') {
         if (msg.phase === 'PING') transport.send(encodeHeartbeat('PONG'));
+        else this.handlePong();
       } else if (msg.kind === 'event') {
         if (msg.event === 'VER') {
           this.remoteVersion = msg.version;
@@ -369,6 +400,8 @@ export class GameSession {
         } else if (msg.event === 'PAU') {
           this.remotePaused = msg.paused;
           this.notifyHud();
+        } else if (msg.event === 'BYE') {
+          this.callbacks.onRemoteLeft?.();
         } else if (msg.event === 'PIN') {
           this.pushPing(msg.playerId, msg.ping);
           this.sfx.playPing(msg.ping);
@@ -393,7 +426,7 @@ export class GameSession {
     this.guestRun = null;
     this.resetGuestState(LEVELS[0]);
     this.lastSentGuestInput = emptyInput();
-    this.lastGuestSendMs = 0;
+    this.lastGuestSendTick = 0;
     this.guestRecordedRun = null;
 
     this.bindGuestMessages(transport);
@@ -429,6 +462,7 @@ export class GameSession {
         else this.handleLegacySnapshot(msg);
       } else if (msg.kind === 'heartbeat') {
         if (msg.phase === 'PING') transport.send(encodeHeartbeat('PONG'));
+        else this.handlePong();
       } else if (msg.kind === 'event') {
         if (msg.event === 'LVL') {
           // Si ya se recibió un snapshot de este nivel, él mismo hizo el cambio
@@ -472,6 +506,8 @@ export class GameSession {
         } else if (msg.event === 'PAU') {
           this.remotePaused = msg.paused;
           this.notifyHud();
+        } else if (msg.event === 'BYE') {
+          this.callbacks.onRemoteLeft?.();
         } else if (msg.event === 'PIN') {
           this.pushPing(msg.playerId, msg.ping);
           this.sfx.playPing(msg.ping);
@@ -609,7 +645,7 @@ export class GameSession {
     }
 
     if (this.mode === 'menu') {
-      this.sim.currentTick = Math.floor(this.elapsedS * 60);
+      this.sim.currentTick = this.elapsedS * 60;
       return;
     }
 
@@ -617,6 +653,7 @@ export class GameSession {
     if (this.transport && (this.mode === 'host' || this.mode === 'guest') && nowMs - this.lastHeartbeatMs >= HEARTBEAT_MS) {
       this.transport.send(encodeHeartbeat('PING'));
       this.lastHeartbeatMs = nowMs;
+      this.pingSentMs = performance.now();
     }
     if (this.transport && nowMs - this.lastHeardMs >= LINK_SILENT_MS) {
       this.callbacks.onLinkSilent?.();
@@ -650,12 +687,14 @@ export class GameSession {
       }
 
       this.hostP1Input = p1Input;
+      this.prevTick = this.sim.currentTick;
+      this.prevPose = this.sim.players.map(({ x, y }) => ({ x, y }));
       const events = this.sim.step(p1Input, p2Input, FIXED_DT);
       this.handleSimEvents(events);
 
       if (this.mode === 'host' && this.transport) {
         this.simTickCounter++;
-        if (this.simTickCounter % 2 === 0) {
+        if (this.transport.everyTick || this.simTickCounter % 2 === 0) {
           this.transport.sendFast(this.buildSnapshot());
         }
       }
@@ -671,6 +710,7 @@ export class GameSession {
     this.accumulator += frameDt;
     while (this.accumulator >= FIXED_DT) {
       this.accumulator -= FIXED_DT;
+      this.simTickCounter++;
       for (const ev of this.predictor.advance(input)) {
         if (ev.type === 'jump' && ev.playerId === 1) {
           this.sfx.playJump(1);
@@ -683,10 +723,11 @@ export class GameSession {
     if (this.transport && out.bits.length > 0) {
       const newestBits = out.bits[out.bits.length - 1];
       const changed = newestBits !== inputToBits(this.lastSentGuestInput);
-      if (changed || nowMs - this.lastGuestSendMs >= NET_SEND_INTERVAL_MS) {
+      const waited = this.simTickCounter - this.lastGuestSendTick;
+      if (changed || waited >= (this.transport.everyTick ? 1 : 2)) {
         this.transport.sendFast(encodeInput(input, out));
         this.lastSentGuestInput = input;
-        this.lastGuestSendMs = nowMs;
+        this.lastGuestSendTick = this.simTickCounter;
       }
     }
 
@@ -697,12 +738,13 @@ export class GameSession {
   private showPrediction(frameDt: number): void {
     const { sim, confirmed } = this.predictor;
     if (!confirmed) return;
-    this.guestTick = sim.currentTick;
+    const alpha = this.accumulator / FIXED_DT;
+    this.guestTick = this.predictor.displayedTick(alpha);
     this.guestAlive = confirmed.state.phase !== 'respawning';
     this.showGuestTraps(sim.trapBitmask, sim.derived);
     for (const i of [0, 1] as const) {
-      const own = this.predictor.displayed(i);
-      const partner = i === 0 ? this.partnerView.update(frameDt, sim.currentTick, this.predictor.isStacking(), own) : null;
+      const own = this.predictor.displayed(i, alpha);
+      const partner = i === 0 ? this.partnerView.update(frameDt, this.guestTick, this.predictor.isStacking(), own) : null;
       const src = { ...sim.players[i], ...partner };
       const dst = this.guestRenderPlayers[i];
       const pos = partner ?? own;
@@ -852,13 +894,18 @@ export class GameSession {
       return;
     }
 
+    const alpha = this.accumulator / FIXED_DT;
+    const [p1, p2] = this.sim.players;
     this.renderer.render({
       level: this.level,
       derived: this.sim.derived,
       trapBitmask: this.sim.trapBitmask,
       trapTicks: this.sim.trapTicks,
-      simTick: this.sim.currentTick,
-      players: this.sim.players,
+      simTick: tickBetween(this.prevTick, this.sim.currentTick, alpha),
+      players: [
+        { ...p1, ...betweenTicks(this.prevPose[0], p1, alpha) },
+        { ...p2, ...betweenTicks(this.prevPose[1], p2, alpha) },
+      ],
       buttonPressed: this.sim.buttonPressed,
       deaths: this.sim.deaths,
       timeS: this.elapsedS,

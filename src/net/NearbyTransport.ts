@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { LineFramer, type GameTransport, type TransportState } from './GameTransport.ts';
+import { FAREWELL_MS, LineFramer, type GameTransport, type LinkRoute, type TransportState } from './GameTransport.ts';
 
 export interface NearbyEndpoint {
   endpointId: string;
@@ -12,6 +12,9 @@ interface CoopNearbyPluginInterface {
   startDiscovery(): Promise<void>;
   connectToEndpoint(options: { endpointId: string; guestName: string }): Promise<void>;
   send(options: { data: string }): Promise<void>;
+  /** Si aún no ha salido el anterior, este ocupa su lugar en vez de ponerse a la cola. */
+  sendLatest(options: { data: string }): Promise<void>;
+  setLowLatency(options: { enabled: boolean }): Promise<void>;
   disconnect(): Promise<void>;
   addListener(
     eventName: 'endpointFound',
@@ -34,6 +37,10 @@ interface CoopNearbyPluginInterface {
     listenerFunc: (data: { data: string }) => void
   ): Promise<PluginListenerHandle>;
   addListener(
+    eventName: 'bandwidth',
+    listenerFunc: (data: { quality: number }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
     eventName: 'error',
     listenerFunc: (data: { message: string }) => void
   ): Promise<PluginListenerHandle>;
@@ -45,8 +52,30 @@ export function isNearbyNativeAvailable(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
+/**
+ * Sin esto Android apaga la radio Wi-Fi a ratos para ahorrar batería y los datos llegan a
+ * trompicones, aunque los dos móviles estén en la misma casa.
+ */
+export function setWifiLowLatency(enabled: boolean): void {
+  if (isNearbyNativeAvailable()) void CoopNearby.setLowLatency({ enabled }).catch(() => {});
+}
+
+/** `BandwidthInfo.Quality.HIGH` de Google: el enlace ya va por Wi-Fi y no por Bluetooth. */
+const QUALITY_HIGH = 3;
+
+/** Conexión nativa a la que se le está dejando mandar su despedida. Solo puede haber una. */
+let farewellTimer: number | null = null;
+
+function finishFarewell(): void {
+  if (farewellTimer === null) return;
+  window.clearTimeout(farewellTimer);
+  farewellTimer = null;
+  void CoopNearby.disconnect().catch(() => {});
+}
+
 export class NearbyTransport implements GameTransport {
   public readonly kind = 'nearby' as const;
+  private quality = 0;
   private readonly framer = new LineFramer();
   private messageHandler: ((line: string) => void) | null = null;
   private stateHandler: ((state: TransportState, detail?: string) => void) | null = null;
@@ -93,6 +122,7 @@ export class NearbyTransport implements GameTransport {
       }),
       await CoopNearby.addListener('connected', ({ endpointName }) => {
         this.framer.reset();
+        setWifiLowLatency(true);
         this.stateHandler?.('connected', endpointName || 'Jugador cercano');
       }),
       await CoopNearby.addListener('disconnected', ({ reason }) => {
@@ -104,6 +134,9 @@ export class NearbyTransport implements GameTransport {
         for (const line of lines) {
           this.messageHandler?.(line);
         }
+      }),
+      await CoopNearby.addListener('bandwidth', ({ quality }) => {
+        this.quality = quality;
       }),
       await CoopNearby.addListener('error', ({ message }) => {
         this.stateHandler?.('error', message || 'Error de Google Nearby Connections.');
@@ -122,6 +155,7 @@ export class NearbyTransport implements GameTransport {
     }
 
     try {
+      finishFarewell();
       await this.ensureListeners();
       const perm = await CoopNearby.requestNearbyPermissions();
       if (this.closed) return;
@@ -151,6 +185,7 @@ export class NearbyTransport implements GameTransport {
     }
 
     try {
+      finishFarewell();
       await this.ensureListeners();
       const perm = await CoopNearby.requestNearbyPermissions();
       if (this.closed) return;
@@ -185,20 +220,33 @@ export class NearbyTransport implements GameTransport {
     void CoopNearby.send({ data: message }).catch(() => {});
   }
 
+  public get everyTick(): boolean {
+    return this.quality === QUALITY_HIGH;
+  }
+
   public sendFast(message: string): void {
-    // Nearby Connections solo ofrece entrega fiable y en orden para mensajes pequeños
-    this.send(message);
+    // Nearby solo ofrece entrega fiable y en orden: un atasco retrasaría todo lo que viniera detrás
+    if (!isNearbyNativeAvailable()) return;
+    void CoopNearby.sendLatest({ data: message }).catch(() => {});
+  }
+
+  public async route(): Promise<LinkRoute> {
+    if (this.quality === 0) return 'unknown';
+    return this.quality === QUALITY_HIGH ? 'nearby-wifi' : 'nearby-bluetooth';
   }
 
   /** Definitivo: para volver a conectar se crea otro transporte. */
-  public disconnect(): void {
+  public disconnect(farewell?: string): void {
     this.closed = true;
     this.endpoints.clear();
     this.emitEndpoints();
     this.framer.reset();
     this.removeListeners();
     if (isNearbyNativeAvailable()) {
-      void CoopNearby.disconnect().catch(() => {});
+      setWifiLowLatency(false);
+      if (farewell) this.send(farewell);
+      finishFarewell();
+      farewellTimer = window.setTimeout(finishFarewell, farewell ? FAREWELL_MS : 0);
     }
     this.stateHandler?.('idle');
     this.stateHandler = null;

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { mock } from 'node:test';
 import { FIXED_DT, PhysicsSim } from '../src/engine/PhysicsSim.ts';
+import { betweenTicks, tickBetween } from '../src/game/FrameBlend.ts';
 import { GuestPredictor } from '../src/game/GuestPredictor.ts';
 import { PartnerView } from '../src/game/PartnerView.ts';
 import { emptyInput, inputFromBits, type InputState } from '../src/input/InputTypes.ts';
@@ -22,6 +23,8 @@ interface Net {
   delay: number;
   jitter: number;
   loss: number;
+  /** Ticks entre envíos: 1 por el canal rápido, 2 si solo hay uno fiable. */
+  every: 1 | 2;
 }
 
 interface Frame {
@@ -67,7 +70,7 @@ function play(
     }
     const p1Input = p1(host.currentTick);
     host.step(p1Input, inputs.next(), FIXED_DT);
-    if (t % 2 === 0) {
+    if (t % net.every === 0) {
       const link = { serial: t, run: 1, levelId: level.id, ackSeq: inputs.ackSeq, p1Input };
       send(toGuest, t, encodeSnapshot(host.exportNetState(), link));
     }
@@ -79,7 +82,7 @@ function play(
     guest.reconcile(level);
     const own = p2(guest.sim.currentTick);
     guest.advance(own);
-    if (t % 2 === 0) send(toHost, t, encodeInput(own, guest.outgoing()));
+    if (t % net.every === 0) send(toHost, t, encodeInput(own, guest.outgoing()));
     const partner = view.update(FIXED_DT, guest.sim.currentTick, guest.isStacking(), guest.displayed(0));
     onFrame?.({ host, guest, partner }, t);
   }
@@ -100,7 +103,7 @@ for (const delay of [1, 4]) {
   for (const level of levels) {
     const rec = decodeRecording(solutions.find((s) => s.id === level.id)!.solutions[0]);
     const at = (shift: number) => (tick: number) => inputFromBits(((rec[tick] ?? 0) >> shift) & 7);
-    if (play(level, { delay, jitter: 0, loss: 0 }, rec.length + 60, at(0), at(3)).phase !== 'won') failed.push(level.id);
+    if (play(level, { delay, jitter: 0, loss: 0, every: 1 }, rec.length + 60, at(0), at(3)).phase !== 'won') failed.push(level.id);
   }
   // Con más retraso, P1 cambia de rumbo o activa trampas antes de que el Invitado pueda saberlo
   const allowed = delay === 1 ? 0 : 20;
@@ -124,7 +127,7 @@ const runRight = (t: number): InputState => ({ left: false, right: t % 240 < 120
 const runBoth = (t: number): InputState => ({ ...runRight(t), left: t % 240 >= 120 });
 let prevX: number | null = null;
 let worstStep = 0;
-play(flat, { delay: 5, jitter: 3, loss: 0.03 }, 3600, () => emptyInput(), runBoth, ({ guest }, tick) => {
+play(flat, { delay: 5, jitter: 3, loss: 0.03, every: 1 }, 3600, () => emptyInput(), runBoth, ({ guest }, tick) => {
   const { x } = guest.displayed(1);
   if (prevX !== null && tick > 40) worstStep = Math.max(worstStep, Math.abs(x - prevX));
   prevX = x;
@@ -136,7 +139,7 @@ console.log(`✓ Red mala (170–270 ms, 3 % de pérdida): movimiento propio con
 let prevPartner: number | null = null;
 let impossible = 0;
 let frames = 0;
-play(flat, { delay: 5, jitter: 3, loss: 0.03 }, 3600, (t) => runBoth(t % 97 < 48 ? t : t + 120), () => emptyInput(), ({ partner }, tick) => {
+play(flat, { delay: 5, jitter: 3, loss: 0.03, every: 1 }, 3600, (t) => runBoth(t % 97 < 48 ? t : t + 120), () => emptyInput(), ({ partner }, tick) => {
   if (!partner || tick <= 40) return;
   if (prevPartner !== null) {
     frames++;
@@ -146,6 +149,51 @@ play(flat, { delay: 5, jitter: 3, loss: 0.03 }, 3600, (t) => runBoth(t % 97 < 48
 });
 assert.ok(frames > 3000 && impossible / frames < 0.02, `El compañero va a tirones en ${impossible} de ${frames} frames`);
 console.log(`✓ Red mala: el compañero se ve continuo (${((100 * impossible) / frames).toFixed(1)} % de frames bruscos)`);
+
+// 2c. Con la misma red, cuanto más a menudo se envía, menos retraso lleva lo que se ve del compañero.
+const partnerLag = (every: 1 | 2): number => {
+  const drawn: number[] = [];
+  const real: number[] = [];
+  play(flat, { delay: 3, jitter: 1, loss: 0, every }, 1200, runBoth, () => emptyInput(), ({ host, partner }) => {
+    real.push(host.players[0].x);
+    drawn.push(partner?.x ?? 0);
+  });
+  const error = (lag: number) => {
+    let sum = 0;
+    for (let i = 300; i < drawn.length; i++) sum += Math.abs(drawn[i] - real[i - lag]);
+    return sum;
+  };
+  return Array.from({ length: 20 }, (_, lag) => lag).reduce((best, lag) => (error(lag) < error(best) ? lag : best), 0);
+};
+const lags = [partnerLag(1), partnerLag(2)];
+assert.ok(lags[0] < lags[1] && lags[0] <= 6, `El compañero se ve con ${lags.join(' y ')} ticks de retraso`);
+console.log(`✓ Retraso del compañero: ${lags[0]} ticks enviando a 60 Hz, ${lags[1]} a 30 Hz (la red tarda 3)`);
+
+// 2d. En una pantalla de 90 Hz la física sigue a 60: lo dibujado debe avanzar lo mismo en cada frame.
+const runner = new PhysicsSim(flat);
+let from = { x: 0, y: 0 };
+let fromTick = 0;
+let acc = 0;
+const drawnX: number[] = [];
+const drawnTicks: number[] = [];
+for (let frame = 0; frame < 120; frame++) {
+  acc += 1 / 90;
+  while (acc >= FIXED_DT) {
+    acc -= FIXED_DT;
+    from = { x: runner.players[1].x, y: runner.players[1].y };
+    fromTick = runner.currentTick;
+    runner.step(emptyInput(), inputFromBits(2), FIXED_DT);
+  }
+  drawnX.push(betweenTicks(from, runner.players[1], acc / FIXED_DT).x);
+  drawnTicks.push(tickBetween(fromTick, runner.currentTick, acc / FIXED_DT));
+}
+const spread = (list: number[]) => {
+  const steps = list.slice(10).map((v, i) => v - list[i + 9]);
+  return Math.max(...steps) - Math.min(...steps);
+};
+assert.ok(spread(drawnX) < 0.01 && spread(drawnTicks) < 0.001, 'A 90 Hz el movimiento va a tirones');
+assert.deepEqual(betweenTicks({ x: 0, y: 0 }, { x: 300, y: 0 }, 0.5), { x: 300, y: 0 }, 'Una reaparición no se desliza');
+console.log('✓ Pantallas de 90 Hz: avance idéntico en todos los frames');
 
 // 3. La cola del Host absorbe un corte sin quedarse con retraso, y no pierde pulsaciones.
 const queue = new InputQueue();

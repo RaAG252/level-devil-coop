@@ -36,10 +36,18 @@ export type NetMessage =
   | { kind: 'event'; event: 'WIN'; ticks?: number }
   | { kind: 'event'; event: 'VER'; version: string }
   | { kind: 'event'; event: 'RST' }
+  /** El otro jugador ha salido a propósito: no hay que esperar a que vuelva. */
+  | { kind: 'event'; event: 'BYE' }
   | { kind: 'event'; event: 'PRG'; unlockedLevel: number; playerName: string }
   | { kind: 'event'; event: 'PAU'; paused: boolean }
   | { kind: 'event'; event: 'PIN'; playerId: 0 | 1; ping: PingKind }
   | { kind: 'heartbeat'; phase: 'PING' | 'PONG' };
+
+/** `relay`: a través de un servidor intermedio, porque los móviles no logran hablarse directamente. */
+export type LinkRoute = 'lan' | 'direct' | 'relay' | 'nearby-wifi' | 'nearby-bluetooth' | 'unknown';
+
+/** Lo que se espera a que salga la despedida antes de cortar. */
+export const FAREWELL_MS = 300;
 
 export interface GameTransport {
   readonly kind: 'peerjs' | 'nearby';
@@ -50,9 +58,14 @@ export interface GameTransport {
    * no debe frenar a los siguientes. Si el canal no lo permite, equivale a `send`.
    */
   sendFast(message: string): void;
+  /** El canal rápido admite un mensaje por tick. Si no, se envía uno de cada dos. */
+  readonly everyTick: boolean;
+  /** Camino que siguen los datos, para enseñárselo al jugador. */
+  route(): Promise<LinkRoute>;
   onMessage(handler: (line: string) => void): void;
   onStateChange(handler: (state: TransportState, detail?: string) => void): void;
-  disconnect(): void;
+  /** `farewell`: último mensaje, al que se le da tiempo de llegar antes de cerrar. */
+  disconnect(farewell?: string): void;
 }
 
 export class LineFramer {
@@ -203,6 +216,10 @@ export function encodeWinEvent(ticks: number): string {
   return `E|WIN|${ticks | 0}\n`;
 }
 
+export function encodeByeEvent(): string {
+  return 'E|BYE\n';
+}
+
 export function encodeResetEvent(): string {
   return 'E|RST\n';
 }
@@ -315,6 +332,7 @@ export function parseMessage(rawLine: string): NetMessage | null {
     if (sub === 'VER' && parts.length >= 3) {
       return { kind: 'event', event: 'VER', version: parts[2].trim().slice(0, 20) };
     }
+    if (sub === 'BYE') return { kind: 'event', event: 'BYE' };
     if (sub === 'RST') return { kind: 'event', event: 'RST' };
     if (sub === 'PAU' && parts.length >= 3) {
       return { kind: 'event', event: 'PAU', paused: parts[2] === '1' };

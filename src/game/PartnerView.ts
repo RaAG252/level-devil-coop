@@ -19,10 +19,10 @@ interface Sample {
   traps: Pick<SimNetState, 'trapBitmask' | 'trapTicks'>;
 }
 
-/** Los snapshots salen cada 2 ticks: con este margen siempre hay uno a cada lado. */
+/** Separación entre snapshots mientras no se sabe: la mayor de las dos posibles (1 o 2 ticks). */
 const SNAPSHOT_TICKS = 2;
 /** Llegadas que se recuerdan para medir la irregularidad de la red (unos 3 s). */
-const ARRIVALS = 90;
+const ARRIVALS = 150;
 /** Snapshots que se permite que lleguen demasiado tarde, a cambio de menos retraso. */
 const LATE_FRACTION = 0.04;
 /** Cuánto se acelera o frena la reproducción para ajustarse: imperceptible. */
@@ -56,6 +56,8 @@ export class PartnerView {
   /** `reloj local + base` = tick del Host que se está mostrando. */
   private base = 0;
   private margin = SNAPSHOT_TICKS + 1;
+  /** Margen con el que casi siempre hay ya un snapshot a cada lado del instante que se dibuja. */
+  private interval = SNAPSHOT_TICKS;
   private near = 0;
   private offset = { x: 0, y: 0 };
   private last: { x: number; y: number } | null = null;
@@ -83,6 +85,7 @@ export class PartnerView {
     const traps = { trapBitmask, trapTicks };
     this.samples.push({ tick, p: players[0], platform: findPlatform(level, players[0], tick, traps), traps });
     if (this.samples.length > 60) this.samples.shift();
+    if (this.samples.length > 15) this.interval = medianGap(this.samples);
     this.arrivals.push(tick - this.clock);
     if (this.arrivals.length > ARRIVALS) this.arrivals.shift();
   }
@@ -122,7 +125,7 @@ export class PartnerView {
 
   private followNetwork(dtTicks: number): void {
     const sorted = this.arrivals.slice().sort((a, b) => a - b);
-    const target = sorted[Math.floor(sorted.length * LATE_FRACTION)] - SNAPSHOT_TICKS;
+    const target = sorted[Math.floor(sorted.length * LATE_FRACTION)] - this.interval;
     // Con pocas muestras aún no se conoce la red: sirve el margen que ya funcionaba
     if (sorted.length < 15) return;
     const diff = target - this.base;
@@ -153,6 +156,11 @@ export class PartnerView {
     }
     return { ...(t < 0.5 ? a.p : b.p), x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
   }
+}
+
+function medianGap(samples: readonly Sample[]): number {
+  const gaps = samples.slice(1).map((s, i) => s.tick - samples[i].tick);
+  return gaps.sort((a, b) => a - b)[gaps.length >> 1];
 }
 
 function findPlatform(level: LevelDefinition, p: PlayerNetState, tick: number, traps: Sample['traps']): MovingEntityDef | null {
