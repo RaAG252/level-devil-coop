@@ -1,5 +1,5 @@
-import { FIXED_DT, PLAYER_HEIGHT, PLAYER_WIDTH, type PlayerNetState } from '../engine/PhysicsSim.ts';
-import { getMovingEntityBounds, type LevelDefinition, type MovingEntityDef } from '../levels/LevelSchema.ts';
+import { FIXED_DT, PLAYER_HEIGHT, PLAYER_WIDTH, type PlayerNetState, type SimNetState } from '../engine/PhysicsSim.ts';
+import { getActiveEntityBounds, type LevelDefinition, type MovingEntityDef } from '../levels/LevelSchema.ts';
 import type { SnapshotDetail } from '../net/GameTransport.ts';
 
 export interface PartnerPose {
@@ -15,6 +15,8 @@ interface Sample {
   p: PlayerNetState;
   /** Plataforma móvil que lleva al compañero en ese tick. */
   platform: MovingEntityDef | null;
+  /** Trampas que habían saltado entonces, y cuándo: de ellas depende dónde está la plataforma. */
+  traps: Pick<SimNetState, 'trapBitmask' | 'trapTicks'>;
 }
 
 /** Los snapshots salen cada 2 ticks: con este margen siempre hay uno a cada lado. */
@@ -65,7 +67,7 @@ export class PartnerView {
   }
 
   public receive(snap: SnapshotDetail, level: LevelDefinition): void {
-    const { tick, players, trapBitmask } = snap.state;
+    const { tick, players, trapBitmask, trapTicks } = snap.state;
     if (snap.run !== this.run) {
       this.run = snap.run;
       this.samples = [];
@@ -78,7 +80,8 @@ export class PartnerView {
     const newest = this.samples[this.samples.length - 1];
     if (newest && tick <= newest.tick) return; // Host parado: muerte o victoria
 
-    this.samples.push({ tick, p: players[0], platform: findPlatform(level, players[0], tick, trapBitmask) });
+    const traps = { trapBitmask, trapTicks };
+    this.samples.push({ tick, p: players[0], platform: findPlatform(level, players[0], tick, traps), traps });
     if (this.samples.length > 60) this.samples.shift();
     this.arrivals.push(tick - this.clock);
     if (this.arrivals.length > ARRIVALS) this.arrivals.shift();
@@ -152,13 +155,13 @@ export class PartnerView {
   }
 }
 
-function findPlatform(level: LevelDefinition, p: PlayerNetState, tick: number, mask: number): MovingEntityDef | null {
+function findPlatform(level: LevelDefinition, p: PlayerNetState, tick: number, traps: Sample['traps']): MovingEntityDef | null {
   // Sobre una plataforma que baja, la física alterna entre apoyado y en el aire: ambos van en ella
   if (!p.grounded && Math.abs(p.vy) > RIDING_MAX_VY) return null;
   for (const ent of level.movingEntities ?? []) {
     if (ent.kind !== 'platform') continue;
-    if (ent.triggerBit !== undefined && (mask & (1 << ent.triggerBit)) === 0) continue;
-    const b = getMovingEntityBounds(ent, tick);
+    const b = getActiveEntityBounds(ent, tick, traps.trapBitmask, traps.trapTicks);
+    if (!b) continue;
     const touching =
       Math.abs(p.y + PLAYER_HEIGHT - b.y) < RIDING_GAP || Math.abs(p.y - (b.y + b.h)) < RIDING_GAP;
     if (touching && p.x < b.x + b.w && p.x + PLAYER_WIDTH > b.x) return ent;
@@ -169,7 +172,9 @@ function findPlatform(level: LevelDefinition, p: PlayerNetState, tick: number, m
 /** Las plataformas se dibujan más adelantadas que el compañero: si va en una, se mueve con ella. */
 function onPlatform(s: Sample, worldTick: number): { x: number; y: number } {
   if (!s.platform) return { x: s.p.x, y: s.p.y };
-  const then = getMovingEntityBounds(s.platform, s.tick);
-  const now = getMovingEntityBounds(s.platform, worldTick);
+  const { trapBitmask, trapTicks } = s.traps;
+  const then = getActiveEntityBounds(s.platform, s.tick, trapBitmask, trapTicks);
+  const now = getActiveEntityBounds(s.platform, worldTick, trapBitmask, trapTicks);
+  if (!then || !now) return { x: s.p.x, y: s.p.y };
   return { x: s.p.x + now.x - then.x, y: s.p.y + now.y - then.y };
 }
