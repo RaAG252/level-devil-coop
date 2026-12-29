@@ -19,6 +19,7 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 ## 2. Motor físico e invariantes (`src/engine/`)
 - **Fixed timestep determinista:** `FIXED_DT = 1 / 60` (60 Hz), con clamp de frame `maxFrameDt = 0.1 s` para evitar espiral de la muerte.
 - **Host-authoritative:** solo el Host decide trampas, muertes y victoria. El Invitado ejecuta el mismo `PhysicsSim` **únicamente para predecir** (`src/game/GuestPredictor.ts`): parte de cada snapshot y repite encima los inputs que el Host aún no ha confirmado. Nunca comparar la posición actual del Invitado con la de un snapshot sin repetir esos inputs: el snapshot es más antiguo y el jugador iría a tirones.
+- **Cómo ve el Invitado al Host (`src/game/PartnerView.ts`):** se dibuja lo que P1 hizo de verdad, con el retraso mínimo que absorbe la irregularidad de la red. No dibujar su posición prevista: cada giro o frenada se vería pasarse de largo y volver. La prevista solo se usa en la física y cuando uno está sobre el otro.
 - **Estado nuevo en `PhysicsSim`:** si influye en ticks futuros, debe viajar en `exportNetState`/`importNetState`, o el Invitado dejará de predecir igual que el Host.
 - **Game feel táctil:** *coyote time* de `100 ms` y *jump buffering* de `100 ms` obligatorios.
 - **Mecánica cooperativa clave:** colisión sólida *one-way* superior entre jugadores (`P1` y `P2`) para poder subirse a la cabeza del compañero, transportando horizontalmente (y verticalmente al subir) al jugador superior con resolución contra paredes.

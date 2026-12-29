@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { mock } from 'node:test';
 import { FIXED_DT, PhysicsSim } from '../src/engine/PhysicsSim.ts';
 import { GuestPredictor } from '../src/game/GuestPredictor.ts';
+import { PartnerView } from '../src/game/PartnerView.ts';
 import { emptyInput, inputFromBits, type InputState } from '../src/input/InputTypes.ts';
 import { GRID_COLS, GRID_ROWS, type LevelDefinition } from '../src/levels/LevelSchema.ts';
 import { encodeInput, encodeSnapshot, parseMessage } from '../src/net/GameTransport.ts';
@@ -26,6 +27,8 @@ interface Net {
 interface Frame {
   host: PhysicsSim;
   guest: GuestPredictor;
+  /** Dónde ve el Invitado a P1. */
+  partner: { x: number; y: number } | null;
 }
 
 let seed = 1;
@@ -46,6 +49,7 @@ function play(
   const host = new PhysicsSim(level);
   const inputs = new InputQueue();
   const guest = new GuestPredictor(level);
+  const view = new PartnerView();
   const toHost: Array<{ at: number; msg: string }> = [];
   const toGuest: Array<{ at: number; msg: string }> = [];
   const send = (pipe: typeof toHost, now: number, msg: string) => {
@@ -69,14 +73,15 @@ function play(
     }
 
     for (const msg of arrived(toGuest, t)) {
-      if (msg?.kind === 'snapshot' && msg.detail) guest.receive(msg.detail);
+      if (msg?.kind === 'snapshot' && msg.detail && guest.receive(msg.detail)) view.receive(msg.detail, level);
     }
     guest.decay(FIXED_DT);
     guest.reconcile(level);
     const own = p2(guest.sim.currentTick);
     guest.advance(own);
     if (t % 2 === 0) send(toHost, t, encodeInput(own, guest.outgoing()));
-    onFrame?.({ host, guest }, t);
+    const partner = view.update(FIXED_DT, guest.sim.currentTick, guest.isStacking(), guest.displayed(0));
+    onFrame?.({ host, guest, partner }, t);
   }
   return host;
 }
@@ -126,6 +131,21 @@ play(flat, { delay: 5, jitter: 3, loss: 0.03 }, 3600, () => emptyInput(), runBot
 });
 assert.ok(worstStep < 5, `El Invitado da saltos de ${worstStep.toFixed(1)} px por frame (andando son 3,25)`);
 console.log(`✓ Red mala (170–270 ms, 3 % de pérdida): movimiento propio continuo, máximo ${worstStep.toFixed(1)} px por frame`);
+
+// 2b. Con esa misma red, al compañero se le ve hacer lo que hizo: sin pasarse de largo ni volver.
+let prevPartner: number | null = null;
+let impossible = 0;
+let frames = 0;
+play(flat, { delay: 5, jitter: 3, loss: 0.03 }, 3600, (t) => runBoth(t % 97 < 48 ? t : t + 120), () => emptyInput(), ({ partner }, tick) => {
+  if (!partner || tick <= 40) return;
+  if (prevPartner !== null) {
+    frames++;
+    if (Math.abs(partner.x - prevPartner) > 4.9) impossible++;
+  }
+  prevPartner = partner.x;
+});
+assert.ok(frames > 3000 && impossible / frames < 0.02, `El compañero va a tirones en ${impossible} de ${frames} frames`);
+console.log(`✓ Red mala: el compañero se ve continuo (${((100 * impossible) / frames).toFixed(1)} % de frames bruscos)`);
 
 // 3. La cola del Host absorbe un corte sin quedarse con retraso, y no pierde pulsaciones.
 const queue = new InputQueue();
