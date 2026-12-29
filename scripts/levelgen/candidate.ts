@@ -2,7 +2,7 @@
 import { validateLevelDefinition, type LevelDefinition } from '../../src/levels/LevelSchema.ts';
 import type { ThemeId } from '../../src/levels/Themes.ts';
 import { buildLevel, type RoomSpec } from './layouts.ts';
-import { naiveWins } from './naive.ts';
+import { luckyRate, naiveWins } from './naive.ts';
 import { encodeRecording, executionRisk, solve, surpriseDeaths } from './solver.ts';
 
 export interface CandidateSpec {
@@ -26,6 +26,8 @@ export interface Candidate {
   surprises: number;
   /** Muertes esperadas: por ejecución más por trampas aún no vistas. */
   difficulty: number;
+  /** Qué parte de los que saltan a lo loco lo terminan. */
+  lucky: number;
 }
 
 /** Devuelve el candidato o el motivo por el que no vale. */
@@ -59,5 +61,6 @@ export function makeCandidate(spec: CandidateSpec): Candidate | string {
     risk,
     surprises,
     difficulty: risk + surprises,
+    lucky: luckyRate(def),
   };
 }

@@ -20,7 +20,7 @@ const DOORS: Array<[string, string]> = [
     llano: hoyo-de-frente aterrizaje > puerta-que-se-hunde
     baja2: hoyo-perseguidor hoyo-de-frente hoyo-timido trampilla > puerta-que-vuelve`],
   ['Ten un poco de fe', `
-    llano: acto-de-fe trampilla > puerta
+    baja2: acto-de-fe trampilla hoyo-timido > puerta
     llano: acto-de-poca-fe pincho-corredizo > puerta
     llano: puente-amable acto-de-fe > puerta-con-foso
     baja2: puente-amable acto-de-poca-fe bloque-invisible > puerta-que-se-hunde
@@ -33,7 +33,7 @@ const DOORS: Array<[string, string]> = [
     baja2: muro-de-pinchos rojo-y-azul > puerta-falsa`],
   ['La puerta no quiere', `
     llano: trampilla foso > puerta-saltarina
-    llano: foso trampilla > puertas-gemelas
+    llano: foso trampilla pincho-corredizo > puertas-gemelas
     llano: pincho-sorpresa hoyo-timido > puerta-falsa
     llano: hoyo-que-corre aterrizaje > puerta-mareada
     baja2: pincho-corredizo trampilla hoyo-timido > puerta-giratoria`],
@@ -75,7 +75,7 @@ const DOORS: Array<[string, string]> = [
     baja2: mecha puente-amable no-te-pares trampilla > puertas-gemelas
     sube2: hoyo-perseguidor mecha acto-de-poca-fe > puerta-saltarina`],
   ['Botones sin manual', `
-    llano: boton-inutil boton-traidor > puerta
+    baja2: boton-inutil boton-traidor > puerta
     llano: compuerta boton-inutil > puerta-saltarina
     caminos-separados: boton-inutil trampilla pincho-vergonzoso hoyo-timido > puerta
     recado: boton-inutil trampilla > puerta-con-foso
@@ -185,7 +185,7 @@ const DOORS: Array<[string, string]> = [
     baja2: turbo pincho-perseguidor techo-tonto > puerta
     sube3: turbo sierra-perseguidora a-camara-lenta > puerta-mareada`],
   ['Cambio de cuerpo', `
-    llano: cambiazo solo-rojo > puerta
+    llano: cambiazo solo-rojo trampilla > puerta
     baja2: cambiazo solo-azul cambiazo techo-pesado > puerta-indecisa
     baja2: rojo-y-azul cambiazo el-ultimo-paga > puerta-con-pincho
     recado-y-subida: pincho-vergonzoso laser hoyo-que-corre > puerta-saltarina

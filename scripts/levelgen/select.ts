@@ -1,7 +1,7 @@
 /** Qué versión de cada sala acaba en el juego. */
 import type { Candidate, CandidateSpec } from './candidate.ts';
 import { DOOR_LIST } from './doors.ts';
-import { MAX_LUCKY_RATE, luckyRate } from './naive.ts';
+import { MAX_LUCKY_RATE } from './naive.ts';
 import { MIN_DIFFERENT_TILES, MIN_DIFFERENT_TILES_IN_DOOR, sameDoor, tileDistance, trapSignature } from './similarity.ts';
 import { PER_THEME, THEME_ORDER } from './themes.ts';
 
@@ -33,15 +33,6 @@ function clash(a: Candidate['def'], b: Candidate['def']): boolean {
   return tileDistance(a.grid, b.grid) < min || trapSignature(a) === trapSignature(b);
 }
 
-const luckyMemo = new Map<Candidate, boolean>();
-
-/** Sale con facilidad saltando a lo loco. */
-function lucky(c: Candidate): boolean {
-  const known = luckyMemo.get(c) ?? luckyRate(c.def) > MAX_LUCKY_RATE;
-  luckyMemo.set(c, known);
-  return known;
-}
-
 /**
  * `pool[id]`: versiones válidas de cada nivel. Empieza por la que más se acerca a la curva de
  * dificultad y va cambiando las que chocan con otras. `alike`: las que no ha podido separar.
@@ -51,7 +42,7 @@ export function selectLevels(pool: ReadonlyMap<number, Candidate[]>, fixed: Cand
   const options = new Map(
     ids.map((id) => {
       const off = (c: Candidate) => Math.abs(c.difficulty - targetDifficulty(id));
-      const all = pool.get(id)!.filter((c) => fixed.every((d) => !clash(c.def, d)) && !lucky(c));
+      const all = pool.get(id)!.filter((c) => fixed.every((d) => !clash(c.def, d)) && c.lucky <= MAX_LUCKY_RATE);
       if (all.length === 0) throw new Error(`Ninguna versión del nivel ${id} vale: se parecen al tutorial o salen saltando a lo loco.`);
       return [id, all.sort((a, b) => off(a) - off(b))];
     })
