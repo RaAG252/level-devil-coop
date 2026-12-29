@@ -28,6 +28,7 @@ import {
 } from '../net/GameTransport.ts';
 import { InputQueue } from '../net/InputQueue.ts';
 import { GuestPredictor } from './GuestPredictor.ts';
+import { PartnerView } from './PartnerView.ts';
 
 export type SessionMode = 'menu' | 'local' | 'host' | 'guest';
 
@@ -92,6 +93,7 @@ export class GameSession {
 
   // Lo que ve el Invitado
   private readonly predictor = new GuestPredictor(LEVELS[0]);
+  private readonly partnerView = new PartnerView();
   private guestRun: number | null = null;
   private guestSeenTraps = 0;
   private guestDerived: DerivedLevelState = deriveLevelState(LEVELS[0], 0);
@@ -387,6 +389,7 @@ export class GameSession {
     this.remotePaused = false;
     this.activePings = [];
     this.predictor.resetLink();
+    this.partnerView.reset();
     this.guestRun = null;
     this.resetGuestState(LEVELS[0]);
     this.lastSentGuestInput = emptyInput();
@@ -407,6 +410,7 @@ export class GameSession {
     this.localPaused = false;
     this.remotePaused = false;
     this.predictor.resetLink();
+    this.partnerView.reset();
     this.guestRun = null;
     this.bindGuestMessages(transport);
     this.introduce(transport, guestProgress);
@@ -553,6 +557,7 @@ export class GameSession {
       this.guestDeaths = snap.state.deaths;
       this.notifyHud();
     }
+    this.partnerView.receive(snap, this.level);
   }
 
   private handleLegacySnapshot(snap: Omit<NetSnapshotSample, 'timeMs'>): void {
@@ -685,20 +690,22 @@ export class GameSession {
       }
     }
 
-    if (this.guestRun !== null) this.showPrediction();
+    if (this.guestRun !== null) this.showPrediction(frameDt);
     else this.interpolateLegacy(nowMs);
   }
 
-  private showPrediction(): void {
+  private showPrediction(frameDt: number): void {
     const { sim, confirmed } = this.predictor;
     if (!confirmed) return;
     this.guestTick = sim.currentTick;
     this.guestAlive = confirmed.state.phase !== 'respawning';
     this.showGuestTraps(sim.trapBitmask, sim.derived);
     for (const i of [0, 1] as const) {
-      const src = sim.players[i];
+      const own = this.predictor.displayed(i);
+      const partner = i === 0 ? this.partnerView.update(frameDt, sim.currentTick, this.predictor.isStacking(), own) : null;
+      const src = { ...sim.players[i], ...partner };
       const dst = this.guestRenderPlayers[i];
-      const pos = this.predictor.displayed(i);
+      const pos = partner ?? own;
       dst.x = pos.x;
       dst.y = pos.y;
       dst.vx = src.vx;
