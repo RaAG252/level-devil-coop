@@ -8,8 +8,9 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   android: {
+    backgroundColor: '#161311',
     allowMixedContent: false,
-    captureInput: true,
+    // `captureInput` debe seguir desactivado: con él, el teclado del móvil pierde tildes y eñes
     webContentsDebuggingEnabled: false,
   },
 };

@@ -29,7 +29,7 @@ import {
 import { parSeconds } from './levelgen/par.ts';
 import { ProgressStore } from '../src/storage/ProgressStore.ts';
 import { decodeRecording, replayWins } from './levelgen/solver.ts';
-import { naiveWins } from './levelgen/naive.ts';
+import { MAX_LUCKY_RATE, luckyRate, naiveWins } from './levelgen/naive.ts';
 import { MIN_DIFFERENT_TILES, MIN_DIFFERENT_TILES_IN_DOOR, sameDoor, tileDistance, trapSignature } from './levelgen/similarity.ts';
 import { compareSemVer, isNewerVersion } from '../src/updater/SemVer.ts';
 
@@ -132,7 +132,9 @@ console.log(`✓ Dificultad creciente por bloques de 20: ${blocks.map((x) => x.t
 // 1e. Ninguno se pasa sin pensar: ni corriendo ni dando saltos hacia la puerta, con 36 costumbres distintas.
 const tooEasy = allLevels.filter((l) => l.id > 3 && naiveWins(l) > 0).map((l) => l.id);
 assert.deepEqual(tooEasy, [], `Basta con correr o saltar para pasarse los niveles ${tooEasy.join(', ')}`);
-console.log('✓ Ningún nivel tras el tutorial se pasa solo corriendo o saltando');
+const tooLucky = allLevels.filter((l) => l.id > 3 && luckyRate(l) > MAX_LUCKY_RATE).map((l) => l.id);
+assert.deepEqual(tooLucky, [], `Saltando a lo loco salen con facilidad los niveles ${tooLucky.join(', ')}`);
+console.log('✓ Ningún nivel tras el tutorial se pasa solo corriendo o saltando, ni con facilidad saltando a lo loco');
 
 // 2. Verificar salto cooperativo sobre cabeza del compañero
 const coopTestLevel: LevelDefinition = {

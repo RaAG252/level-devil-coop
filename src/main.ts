@@ -49,6 +49,7 @@ type ActiveModal =
       status: string;
       isError?: boolean;
       endpoints: NearbyEndpoint[];
+      connecting?: boolean;
     }
   | {
       type: 'update';
@@ -98,6 +99,9 @@ let editorState: EditorState = createBlankEditorState();
 let toastText: string | null = null;
 let toastTimer: number | null = null;
 let checkingUpdate = false;
+/** Versión nueva por ofrecer: espera a que el jugador esté en el menú sin nada abierto. */
+let pendingUpdate: ReleaseInfo | null = null;
+let keyboardSeen = false;
 
 let hudState = {
   mode: 'menu' as SessionMode,
@@ -168,6 +172,16 @@ function showToast(message: string, durationMs = 3000): void {
     renderUI();
   }, durationMs);
   renderUI();
+}
+
+/** Los avisos de Google Nearby y PeerJS llegan en inglés y con códigos. */
+function friendlyNetError(detail: string | undefined, fallback: string): string {
+  if (!detail) return fallback;
+  if (/LOCATION/i.test(detail)) return 'Activa la ubicación del móvil: Android la exige para buscar móviles cercanos.';
+  if (/BLUETOOTH|RADIO/i.test(detail)) return 'Activa Bluetooth y Wi-Fi en los dos móviles y vuelve a intentarlo.';
+  if (/ENDPOINT|código \d+|\b80\d\d\b/i.test(detail)) return 'No se pudo conectar con el otro móvil. Acercadlos y vuelve a intentarlo.';
+  if (/server|network|socket|servidor/i.test(detail)) return 'No hay conexión con el servidor de salas. Comprueba Internet y vuelve a intentarlo.';
+  return detail;
 }
 
 function escapeHtml(text: string): string {
@@ -302,7 +316,7 @@ function openOnlineHost(): void {
       activeModal = {
         type: 'online-host',
         code: pt.getRoomCode() || '----',
-        status: detail || 'Error de conexión.',
+        status: friendlyNetError(detail, 'Error de conexión.'),
         isError: true,
       };
       renderUI();
@@ -347,7 +361,7 @@ function connectOnlineJoin(rawCode: string): void {
       activeModal = {
         type: 'online-join',
         codeInput: rawCode.toUpperCase().slice(0, 4),
-        status: detail || 'No se pudo conectar.',
+        status: friendlyNetError(detail, 'No se pudo conectar.'),
         isError: true,
       };
       renderUI();
@@ -368,7 +382,7 @@ function openNearbyModal(): void {
       sub: 'choice',
       hostName: defaultName,
       status:
-        'Google Nearby Connections (Offline sin cobertura) funciona en la APK instalada en Android. En el navegador usa Modo Online o Local (2J Teclado).',
+        'Este modo solo funciona en la app instalada en Android. En el navegador usa Online o Local.',
       isError: false,
       endpoints: [],
     };
@@ -418,7 +432,7 @@ function startNearbyHost(hostName: string): void {
         type: 'nearby',
         sub: 'host',
         hostName: cleanName,
-        status: detail || 'Error en Nearby.',
+        status: friendlyNetError(detail, 'Error al crear la partida cercana.'),
         isError: true,
         endpoints: [],
       };
@@ -446,6 +460,7 @@ function startNearbyDiscover(): void {
 
   nt.onEndpointsChange((endpoints) => {
     if (activeModal?.type === 'nearby' && activeModal.sub === 'discover') {
+      if (activeModal.connecting) return;
       activeModal = {
         ...activeModal,
         endpoints,
@@ -465,8 +480,9 @@ function startNearbyDiscover(): void {
       if (activeModal?.type === 'nearby') {
         activeModal = {
           ...activeModal,
-          status: detail || 'Error buscando dispositivos.',
+          status: friendlyNetError(detail, 'Error buscando dispositivos.'),
           isError: true,
+          connecting: false,
         };
         renderUI();
       }
@@ -487,12 +503,7 @@ async function runUpdateCheck(silent: boolean): Promise<void> {
   checkingUpdate = false;
 
   if (res.status === 'update-available' && res.release) {
-    activeModal = {
-      type: 'update',
-      release: res.release,
-      downloading: false,
-      progress: 0,
-    };
+    pendingUpdate = res.release;
     renderUI();
     return;
   }
@@ -612,7 +623,7 @@ function renderProfileModal(): string {
         <p class="modal-text">Tu nombre, el que ve tu compañero al jugar juntos:</p>
         ${renderNameField('Tu nombre')}
         <div class="row-actions">
-          <button class="btn btn-secondary" data-action="close-modal">Volver</button>
+          <button class="btn btn-secondary" data-back data-action="close-modal">Volver</button>
           <button class="btn btn-primary" data-action="submit-name">Guardar</button>
         </div>
         ${profiles.length > 1 ? switcher : ''}
@@ -634,6 +645,7 @@ function openProfile(): void {
 
 /** Vale para las tres pantallas con campo de nombre: primer arranque, Perfil y Nuevo perfil. */
 function submitName(): void {
+  nameDraft = (document.getElementById(NAME_INPUT_ID) as HTMLInputElement | null)?.value ?? nameDraft;
   if (!nameDraft.trim()) {
     nameError = 'Escribe un nombre para continuar.';
     renderUI();
@@ -656,6 +668,11 @@ function submitName(): void {
 
 function renderOptionsScreen(): string {
   const p1 = progress.getActiveP1();
+  // En un móvil, el segundo jugador del modo local necesita un teclado: lo normal es conectar dos
+  const playLocal = `
+    <button class="btn ${isTouchDevice ? 'btn-secondary' : 'btn-primary'} btn-full" data-action="play-local">
+      ${isTouchDevice ? 'Local, J2 con teclado' : 'Jugar Local'} (Nivel ${p1.unlockedLevel})
+    </button>`;
 
   return `
     <div class="overlay-backdrop">
@@ -675,15 +692,14 @@ function renderOptionsScreen(): string {
         </div>
 
         <div class="menu-grid">
-          <button class="btn btn-primary btn-full" data-action="play-local">
-            Jugar Local (Nivel ${p1.unlockedLevel})
-          </button>
+          ${isTouchDevice ? '' : playLocal}
           <button class="btn btn-online" data-action="open-online">
-            Online (Código 4 letras)
+            Online (con código)
           </button>
           <button class="btn btn-nearby" data-action="open-nearby">
-            Offline cercano (Nearby)
+            Sin Internet (cerca)
           </button>
+          ${isTouchDevice ? playLocal : ''}
           <button class="btn btn-levels" data-action="open-levels-from-options">
             Niveles (${TOTAL_LEVELS})
           </button>
@@ -702,7 +718,7 @@ function renderOptionsScreen(): string {
           <div style="display:flex;gap:6px;">
             ${!isNativeAndroid ? `<button class="btn btn-ghost" data-action="open-editor">Editor PC</button>` : ''}
             <button class="btn btn-ghost" data-action="toggle-sound">${sfx.isEnabled() ? 'Sonido: ON' : 'Sonido: OFF'}</button>
-            <button class="btn btn-ghost" data-action="back-splash">← Portada</button>
+            <button class="btn btn-ghost" data-back data-action="back-splash">← Portada</button>
           </div>
         </div>
       </div>
@@ -796,7 +812,7 @@ function renderStatsModal(from: 'options' | 'playing'): string {
           </div>
           <div style="display:flex;gap:6px;">
             ${rows.length > 0 ? `<button class="btn btn-primary" data-action="stats-copy">Copiar</button>` : ''}
-            <button class="btn btn-secondary" data-action="back-themes" data-from="${from}">Volver</button>
+            <button class="btn btn-secondary" data-back data-action="back-themes" data-from="${from}">Volver</button>
           </div>
         </div>
         ${
@@ -823,7 +839,7 @@ function renderVersionModal(remote: string | null): string {
         <div class="status-banner warn">Podríais ver niveles diferentes o jugar con tirones. Hay que actualizar ${mineIsOlder ? 'este móvil' : 'el otro móvil'}: Opciones de juego → Buscar actualizaciones.</div>
         <div class="row-actions">
           <button class="btn btn-secondary" data-action="go-options">Salir para actualizar</button>
-          <button class="btn btn-primary" data-action="close-modal-resume">Jugar igualmente</button>
+          <button class="btn btn-primary" data-back data-action="close-modal-resume">Jugar igualmente</button>
         </div>
       </div>
     </div>
@@ -845,7 +861,7 @@ function renderHud(): string {
   return `
     <div class="hud-bar">
       <div class="hud-group">
-        <button class="hamburger-btn" id="btn-hamburger" data-action="open-hamburger" title="Menú">☰</button>
+        <button class="hamburger-btn" id="btn-hamburger" data-back data-action="open-hamburger" title="Menú">☰</button>
         <span class="hud-pill ${roleClass}">${modeLabel}</span>
         <span class="hud-pill">${escapeHtml(hudState.levelName)}</span>
       </div>
@@ -894,7 +910,7 @@ function renderHamburgerModal(): string {
         <h2>Menú de partida</h2>
         <p class="modal-text">${escapeHtml(hudState.levelName)} · Nivel común desbloqueado: <strong>${getEffectiveUnlocked()}</strong></p>
         <div class="hamburger-list">
-          <button class="btn btn-primary" data-action="close-modal-resume">Reanudar</button>
+          <button class="btn btn-primary" data-back data-action="close-modal-resume">Reanudar</button>
           <button class="btn btn-levels" data-action="open-levels-from-playing">Niveles</button>
           <button class="btn btn-secondary" data-action="restart-level-resume" ${isGuest ? 'disabled' : ''}>Reiniciar nivel</button>
           <button class="btn btn-secondary" data-action="toggle-touch">Táctil: ${touch.isEnabled() ? 'ON' : 'OFF'}</button>
@@ -957,7 +973,7 @@ function renderThemesModal(from: 'options' | 'playing'): string {
           </div>
           <div style="display:flex;gap:6px;">
             <button class="btn btn-secondary" data-action="open-stats" data-from="${from}">Estadísticas</button>
-            <button class="btn btn-secondary" data-action="${from === 'playing' ? 'back-hamburger' : 'close-modal'}">Volver</button>
+            <button class="btn btn-secondary" data-back data-action="${from === 'playing' ? 'back-hamburger' : 'close-modal'}">Volver</button>
           </div>
         </div>
         <div class="themes-grid">${cards}</div>
@@ -1003,7 +1019,7 @@ function renderLevelsGridModal(themeId: ThemeId, from: 'options' | 'playing'): s
             <h2>${theme.icon} ${escapeHtml(theme.name)} (${theme.startLevel}–${theme.endLevel})</h2>
             <p class="modal-text">${isGuest ? 'Solo el Anfitrión selecciona nivel.' : '★ superarlo · ★ sin morir · ★ dentro del tiempo objetivo'}</p>
           </div>
-          <button class="btn btn-secondary" data-action="back-themes" data-from="${from}">← Temáticas</button>
+          <button class="btn btn-secondary" data-back data-action="back-themes" data-from="${from}">← Temáticas</button>
         </div>
         <div class="levels-grid">${boxes}</div>
       </div>
@@ -1051,7 +1067,7 @@ function renderEditorModal(): string {
           <div style="display:flex;gap:6px;">
             <button class="btn btn-primary" data-action="editor-play">Probar nivel</button>
             <button class="btn btn-online" data-action="editor-copy-json">Copiar JSON</button>
-            <button class="btn btn-secondary" data-action="close-modal">Cerrar</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal">Cerrar</button>
           </div>
         </div>
         <div class="editor-tools">
@@ -1099,14 +1115,14 @@ function renderModal(): string {
     return `
       <div class="overlay-backdrop">
         <div class="modal-card">
-          <h2>Backup de progreso (JSON)</h2>
-          <p class="modal-text">Copia este JSON para guardarlo o pega un backup previo para restaurar todos tus perfiles.</p>
+          <h2>Copia de seguridad</h2>
+          <p class="modal-text">Copia este texto y guárdalo. Para recuperar tu progreso, pega aquí uno guardado y pulsa Restaurar.</p>
           <textarea id="backup-json-area" class="backup-textarea">${escapeHtml(activeModal.json)}</textarea>
           ${activeModal.status ? `<div class="status-banner ${activeModal.isError ? 'error' : 'ok'}">${escapeHtml(activeModal.status)}</div>` : ''}
           <div class="row-actions">
-            <button class="btn btn-secondary" data-action="backup-copy">Copiar JSON</button>
-            <button class="btn btn-primary" data-action="backup-import">Importar JSON</button>
-            <button class="btn btn-secondary" data-action="close-modal">Cerrar</button>
+            <button class="btn btn-secondary" data-action="backup-copy">Copiar</button>
+            <button class="btn btn-primary" data-action="backup-import">Restaurar</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal">Cerrar</button>
           </div>
         </div>
       </div>
@@ -1115,13 +1131,13 @@ function renderModal(): string {
 
   if (activeModal.type === 'new-profile') {
     return `
-      <div class="overlay-backdrop">
+      <div class="overlay-backdrop name-screen">
         <div class="modal-card">
           <h2>Nuevo perfil de jugador</h2>
           <p class="modal-text">El progreso se guarda de forma independiente para cada perfil.</p>
           ${renderNameField('Ej. Mateo')}
           <div class="row-actions">
-            <button class="btn btn-secondary" data-action="close-modal">Cancelar</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal">Cancelar</button>
             <button class="btn btn-primary" data-action="submit-name">Crear</button>
           </div>
         </div>
@@ -1133,14 +1149,14 @@ function renderModal(): string {
     return `
       <div class="overlay-backdrop">
         <div class="modal-card">
-          <h2>Multijugador Online (PeerJS)</h2>
+          <h2>Jugar online</h2>
           <p class="modal-text">Al conectar, ambos teléfonos continúan desde el nivel más retrasado y guardan juntos el progreso.</p>
           <div class="row-split">
-            <button class="btn btn-primary" data-action="online-host">Crear sala (Host)</button>
+            <button class="btn btn-primary" data-action="online-host">Crear sala</button>
             <button class="btn btn-online" data-action="online-join">Unirse con código</button>
           </div>
           <div class="row-actions">
-            <button class="btn btn-secondary" data-action="close-modal">Volver</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal">Volver</button>
           </div>
         </div>
       </div>
@@ -1151,11 +1167,11 @@ function renderModal(): string {
     return `
       <div class="overlay-backdrop">
         <div class="modal-card">
-          <h2>Sala Online creada</h2>
-          <div class="code-display">${escapeHtml(activeModal.code)}</div>
+          <h2>${activeModal.isError ? 'No se pudo crear la sala' : 'Tu sala'}</h2>
+          ${activeModal.isError ? '' : `<div class="code-display">${escapeHtml(activeModal.code)}</div>`}
           <div class="status-banner ${activeModal.isError ? 'error' : ''}">${escapeHtml(activeModal.status)}</div>
           <div class="row-actions">
-            <button class="btn btn-secondary" data-action="close-modal-disconnect">Cancelar</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal-disconnect">Cancelar</button>
           </div>
         </div>
       </div>
@@ -1164,21 +1180,25 @@ function renderModal(): string {
 
   if (activeModal.type === 'online-join') {
     return `
-      <div class="overlay-backdrop">
+      <div class="overlay-backdrop name-screen">
         <div class="modal-card">
-          <h2>Unirse a sala Online</h2>
+          <h2>Unirse a una sala</h2>
           <input
             id="online-code-input"
             class="text-input code-input"
             type="text"
             maxlength="4"
             autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            enterkeyhint="go"
+            aria-label="Código de la sala"
             placeholder="ABCD"
             value="${escapeHtml(activeModal.codeInput)}"
           />
           <div class="status-banner ${activeModal.isError ? 'error' : ''}">${escapeHtml(activeModal.status)}</div>
           <div class="row-actions">
-            <button class="btn btn-secondary" data-action="close-modal-disconnect">Cancelar</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal-disconnect">Cancelar</button>
             <button class="btn btn-online" data-action="submit-join">Entrar</button>
           </div>
         </div>
@@ -1192,10 +1212,10 @@ function renderModal(): string {
       return `
         <div class="overlay-backdrop">
           <div class="modal-card">
-            <h2>Offline sin cobertura (Nearby)</h2>
+            <h2>Jugar cerca, sin Internet</h2>
             <div class="status-banner warn">${escapeHtml(activeModal.status)}</div>
             <div class="row-actions">
-              <button class="btn btn-secondary" data-action="close-modal">Entendido</button>
+              <button class="btn btn-secondary" data-back data-action="close-modal">Entendido</button>
             </div>
           </div>
         </div>
@@ -1204,9 +1224,9 @@ function renderModal(): string {
 
     if (activeModal.sub === 'choice') {
       return `
-        <div class="overlay-backdrop">
+        <div class="overlay-backdrop name-screen">
           <div class="modal-card">
-            <h2>Offline sin cobertura (Nearby)</h2>
+            <h2>Jugar cerca, sin Internet</h2>
             <p class="modal-text">Conexión directa Bluetooth/Wi-Fi entre dos móviles, sin datos ni router.</p>
             <input
               id="nearby-host-name"
@@ -1222,7 +1242,7 @@ function renderModal(): string {
             </div>
             <div class="status-banner">${escapeHtml(activeModal.status)}</div>
             <div class="row-actions">
-              <button class="btn btn-secondary" data-action="close-modal">Volver</button>
+              <button class="btn btn-secondary" data-back data-action="close-modal">Volver</button>
             </div>
           </div>
         </div>
@@ -1236,19 +1256,20 @@ function renderModal(): string {
             <h2>Esperando jugador cercano</h2>
             <div class="status-banner ${activeModal.isError ? 'error' : 'ok'}">${escapeHtml(activeModal.status)}</div>
             <div class="row-actions">
-              <button class="btn btn-secondary" data-action="close-modal-disconnect">Cancelar</button>
+              <button class="btn btn-secondary" data-back data-action="close-modal-disconnect">Cancelar</button>
             </div>
           </div>
         </div>
       `;
     }
 
+    const { connecting } = activeModal;
     const listHtml =
       activeModal.endpoints.length > 0
         ? activeModal.endpoints
             .map(
               (ep) =>
-                `<button class="device-item" data-action="nearby-connect" data-ep-id="${escapeHtml(ep.endpointId)}">🎮 ${escapeHtml(ep.endpointName)}</button>`
+                `<button class="device-item" ${connecting ? 'disabled' : ''} data-action="nearby-connect" data-ep-id="${escapeHtml(ep.endpointId)}">🎮 ${escapeHtml(ep.endpointName)}</button>`
             )
             .join('')
         : '<div class="modal-text">Buscando móviles ejecutando Level Devil Coop...</div>';
@@ -1260,7 +1281,7 @@ function renderModal(): string {
           <div class="device-list">${listHtml}</div>
           <div class="status-banner ${activeModal.isError ? 'error' : ''}">${escapeHtml(activeModal.status)}</div>
           <div class="row-actions">
-            <button class="btn btn-secondary" data-action="close-modal-disconnect">Cancelar</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal-disconnect">Cancelar</button>
           </div>
         </div>
       </div>
@@ -1297,7 +1318,7 @@ function renderModal(): string {
                 ? `<button class="btn btn-secondary" data-action="open-update-browser">Abrir en navegador</button>`
                 : ''
             }
-            <button class="btn btn-secondary" data-action="close-modal" ${activeModal.downloading ? 'disabled' : ''}>Más tarde</button>
+            <button class="btn btn-secondary" data-back data-action="close-modal" ${activeModal.downloading ? 'disabled' : ''}>Más tarde</button>
             <button class="btn btn-primary" data-action="download-update" ${activeModal.downloading ? 'disabled' : ''}>
               ${activeModal.downloading ? 'Descargando...' : 'Actualizar ahora'}
             </button>
@@ -1310,28 +1331,88 @@ function renderModal(): string {
   return '';
 }
 
-function renderUI(): void {
-  const parts: string[] = [];
-  if (hudState.mode === 'menu') {
-    parts.push(
-      menuScreen === 'name' ? renderNameScreen() : menuScreen === 'splash' ? renderSplashScreen() : renderOptionsScreen()
-    );
-  } else {
-    parts.push(renderHud());
-  }
-  if (activeModal) {
-    parts.push(renderModal());
-  }
-  if (toastText) {
-    parts.push(`<div class="toast">${escapeHtml(toastText)}</div>`);
-  }
-  const typing = document.activeElement?.id === NAME_INPUT_ID ? (document.activeElement as HTMLInputElement) : null;
+type UiLayer = 'base' | 'modal' | 'toast';
+
+function createLayer(): { el: HTMLElement; html: string } {
+  return { el: uiRoot.appendChild(document.createElement('div')), html: '' };
+}
+
+const layers: Record<UiLayer, { el: HTMLElement; html: string }> = {
+  base: createLayer(),
+  modal: createLayer(),
+  toast: createLayer(),
+};
+let shownModal = '';
+
+/**
+ * Solo toca el DOM si el contenido cambia: rehacerlo entre que el dedo baja y sube se come la
+ * pulsación, y cierra el teclado del móvil si se está escribiendo.
+ */
+function paintLayer(layer: UiLayer, html: string): boolean {
+  const target = layers[layer];
+  if (target.html === html) return false;
+  const focused = document.activeElement;
+  const typing = focused instanceof HTMLInputElement && focused.type === 'text' && target.el.contains(focused) ? focused : null;
   const caret = typing?.selectionStart ?? null;
-  uiRoot.innerHTML = parts.join('');
-  const nameInput = typing && (document.getElementById(NAME_INPUT_ID) as HTMLInputElement | null);
-  if (nameInput) {
-    nameInput.focus();
-    nameInput.setSelectionRange(caret, caret);
+  target.html = html;
+  target.el.innerHTML = html;
+  const input = typing && document.getElementById(typing.id);
+  if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.setSelectionRange(caret, caret);
+  }
+  return true;
+}
+
+function renderBase(): string {
+  if (hudState.mode !== 'menu') return renderHud();
+  return menuScreen === 'name' ? renderNameScreen() : menuScreen === 'splash' ? renderSplashScreen() : renderOptionsScreen();
+}
+
+const SCROLLERS = '.modal-card, .stats-scroll, .changelog-box, .device-list, .editor-card';
+
+function renderUI(): void {
+  if (pendingUpdate && !activeModal && hudState.mode === 'menu' && menuScreen !== 'name') {
+    activeModal = { type: 'update', release: pendingUpdate, downloading: false, progress: 0 };
+    pendingUpdate = null;
+  }
+  paintLayer('base', renderBase());
+
+  const modalKey = activeModal ? `${activeModal.type}/${'themeId' in activeModal ? activeModal.themeId : ''}` : '';
+  const scrolls = Array.from(layers.modal.el.querySelectorAll(SCROLLERS), (el) => el.scrollTop);
+  if (paintLayer('modal', renderModal())) {
+    if (modalKey === shownModal) {
+      layers.modal.el.querySelectorAll(SCROLLERS).forEach((el, i) => (el.scrollTop = scrolls[i] ?? 0));
+    } else {
+      layers.modal.el.querySelector('.level-box.current')?.scrollIntoView({ block: 'center' });
+    }
+  }
+  // Un aviso de la partida taparía los botones del menú que se acaba de abrir
+  if (modalKey && !shownModal && hudState.mode !== 'menu') toastText = null;
+  shownModal = modalKey;
+
+  const inGame = hudState.mode !== 'menu' && !activeModal;
+  paintLayer('toast', toastText ? `<div class="toast ${inGame ? 'in-game' : ''}">${escapeHtml(toastText)}</div>` : '');
+}
+
+/** Botón atrás de Android y tecla Escape. Devuelve false si ya no hay a dónde volver dentro de la app. */
+function goBack(): boolean {
+  if (activeModal) {
+    layers.modal.el.querySelector<HTMLElement>('[data-back]')?.click();
+    return true;
+  }
+  const back = layers.base.el.querySelector<HTMLElement>('[data-back]');
+  back?.click();
+  return back !== null;
+}
+(window as unknown as { ldcoopBack: () => boolean }).ldcoopBack = goBack;
+
+function startLocal(levelId: number): void {
+  stopActiveTransports();
+  activeModal = null;
+  session.startLocal(levelId);
+  if (isTouchDevice && !keyboardSeen) {
+    showToast('El jugador azul se mueve con las flechas de un teclado. Con dos móviles, usad Online o Sin Internet.', 5000);
   }
 }
 
@@ -1370,7 +1451,7 @@ uiRoot.addEventListener('click', (e) => {
       const area = document.getElementById('backup-json-area') as HTMLTextAreaElement | null;
       const txt = area?.value ?? progress.exportBackupJson();
       void navigator.clipboard?.writeText(txt).then(
-        () => showToast('Backup JSON copiado al portapapeles'),
+        () => showToast('Copia de seguridad copiada'),
         () => showToast('Selecciona y copia el texto manualmente')
       );
       break;
@@ -1432,12 +1513,9 @@ uiRoot.addEventListener('click', (e) => {
       session.sendPing(kind);
       break;
     }
-    case 'play-local': {
-      stopActiveTransports();
-      activeModal = null;
-      session.startLocal(progress.getActiveP1().unlockedLevel);
+    case 'play-local':
+      startLocal(progress.getActiveP1().unlockedLevel);
       break;
-    }
     case 'open-hamburger':
       session.setPaused(true);
       activeModal = { type: 'hamburger' };
@@ -1484,7 +1562,7 @@ uiRoot.addEventListener('click', (e) => {
       }
       activeModal = null;
       if (hudState.mode === 'menu') {
-        session.startLocal(levelId);
+        startLocal(levelId);
       } else {
         session.selectLevel(levelId);
       }
@@ -1527,7 +1605,9 @@ uiRoot.addEventListener('click', (e) => {
       break;
     case 'nearby-connect': {
       const epId = target.dataset.epId;
-      if (epId && nearbyTransport) {
+      if (epId && nearbyTransport && activeModal?.type === 'nearby') {
+        activeModal = { ...activeModal, status: 'Conectando con el otro móvil...', isError: false, connecting: true };
+        renderUI();
         void nearbyTransport.connectTo(epId, progress.getActiveP1().name);
       }
       break;
@@ -1550,6 +1630,7 @@ uiRoot.addEventListener('click', (e) => {
       break;
     case 'close-modal':
       activeModal = null;
+      if (session.getMode() !== 'menu') session.setPaused(false);
       renderUI();
       break;
     case 'close-modal-disconnect':
@@ -1602,10 +1683,24 @@ uiRoot.addEventListener('change', (e) => {
 
 uiRoot.addEventListener('input', (e) => {
   const target = e.target as HTMLInputElement | null;
-  if (target?.id === NAME_INPUT_ID) nameDraft = target.value;
+  if (!target) return;
+  // Lo escrito se guarda en el estado: así, si la pantalla se redibuja, no se pierde
+  if (target.id === NAME_INPUT_ID) nameDraft = target.value;
+  else if (target.id === 'online-code-input' && activeModal?.type === 'online-join') activeModal.codeInput = target.value;
+  else if (target.id === 'nearby-host-name' && activeModal?.type === 'nearby') activeModal.hostName = target.value;
+  else if (target.id === 'backup-json-area' && activeModal?.type === 'backup') activeModal.json = target.value;
+  else return;
+  // El campo ya muestra ese texto: no hace falta redibujarlo
+  layers.base.html = renderBase();
+  layers.modal.html = renderModal();
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !e.repeat) {
+    goBack();
+    return;
+  }
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp') keyboardSeen = true;
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
     if (e.key === 'Enter' && target.id === 'online-code-input') {
@@ -1627,9 +1722,20 @@ function handleResize(): void {
   touch.setViewport(width, height);
 }
 
-// Al salir de la app el sistema puede cerrarla sin más aviso: no perder lo jugado
+// Al salir de la app: guardar lo jugado, porque el sistema puede cerrarla sin más aviso, y pausar,
+// para no volver con la partida en marcha ni con un botón pulsado
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && session.getMode() !== 'menu') session.reportPlayed();
+  if (!document.hidden) {
+    sfx.resume();
+    return;
+  }
+  touch.releaseAll();
+  if (session.getMode() === 'menu') return;
+  session.reportPlayed();
+  if (activeModal || hudState.won) return;
+  session.setPaused(true);
+  activeModal = { type: 'hamburger' };
+  renderUI();
 });
 window.addEventListener('resize', handleResize);
 handleResize();

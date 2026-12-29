@@ -3,6 +3,7 @@ package com.ramon.leveldevilcoop;
 import android.os.Bundle;
 import android.view.WindowManager;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -20,6 +21,22 @@ public class MainActivity extends BridgeActivity {
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyImmersiveMode();
+        handleBackButton();
+    }
+
+    /** Atrás vuelve a la pantalla anterior del juego; solo desde la Portada sale de la app. */
+    private void handleBackButton() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                getBridge().getWebView().evaluateJavascript(
+                        "window.ldcoopBack ? window.ldcoopBack() : false",
+                        handled -> {
+                            if (!"true".equals(handled)) moveTaskToBack(true);
+                        }
+                );
+            }
+        });
     }
 
     @Override
