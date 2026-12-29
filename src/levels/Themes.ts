@@ -1,4 +1,4 @@
-export type ThemeId = 'dungeon' | 'factory' | 'ice' | 'gravity' | 'inferno';
+export type ThemeId = 'dungeon' | 'factory' | 'ice' | 'gravity' | 'inferno' | 'jungle';
 
 export interface ThemePalette {
   outerBg: string;
@@ -158,6 +158,33 @@ export const THEMES: readonly ThemeMeta[] = [
       subtitleColor: 'rgba(90, 24, 24, 0.4)',
       doorInside: '#662b2b',
       doorFrame: '#2a1111',
+    },
+  },
+  {
+    // Sin niveles todavía: el menú la muestra como «Próximamente» hasta que los tenga.
+    id: 'jungle',
+    order: 6,
+    name: 'La Jungla Carnívora',
+    icon: '🌴',
+    startLevel: 201,
+    endLevel: 240,
+    shortDesc: 'Una selva viva y con hambre',
+    trapsLabel: 'Plantas que muerden · Lianas · Cocodrilos · Flores falsas',
+    palette: {
+      outerBg: '#0d1714',
+      worldBg: '#e3f3ea',
+      worldBgInverted: '#efe0ee',
+      worldGrid: 'rgba(6, 78, 59, 0.06)',
+      solid: '#17382f',
+      solidEdge: '#2f6b5a',
+      spike: '#c026d3',
+      spikeDark: '#0b1f19',
+      accent: '#4ade80',
+      accentSoft: 'rgba(74, 222, 128, 0.18)',
+      titleColor: 'rgba(6, 78, 59, 0.25)',
+      subtitleColor: 'rgba(6, 78, 59, 0.38)',
+      doorInside: '#2c5f50',
+      doorFrame: '#0f2a22',
     },
   },
 ];

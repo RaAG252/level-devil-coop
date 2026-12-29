@@ -947,6 +947,17 @@ function renderThemesModal(from: 'options' | 'playing'): string {
   const totalDone = progress.getTotalCompleted(p1);
 
   const cards = THEMES.map((theme) => {
+    if (getLevelsByTheme(theme.id).length === 0) {
+      return `
+        <button class="theme-card soon" style="--theme-accent:${theme.palette.accent};--theme-soft:${theme.palette.accentSoft};" disabled>
+          <div class="theme-card-top">
+            <span class="theme-card-title">${theme.icon} ${escapeHtml(theme.name)}</span>
+          </div>
+          <div class="theme-card-desc">${escapeHtml(theme.shortDesc)}</div>
+          <div class="theme-card-meta"><span class="theme-card-soon">PRÓXIMAMENTE</span></div>
+        </button>
+      `;
+    }
     const unlocked = maxUnlocked >= theme.startLevel;
     const doneCount = progress.getCompletedCountInRange(p1, theme.startLevel, theme.endLevel);
     return `

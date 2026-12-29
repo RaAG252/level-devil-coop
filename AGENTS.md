@@ -31,6 +31,7 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 ## 3. Niveles 100 % declarativos (`src/levels/`)
 - **PROHIBIDO** hardcodear trampas, posiciones o reglas de un nivel concreto dentro de `PhysicsSim.ts`, `TriggerEngine.ts` o `Renderer.ts`.
 - **Volumen y temáticas:** `200` niveles (`theme1_dungeon.json` .. `theme5_inferno.json`), **5 temáticas × 40 niveles** (`dungeon` 1–40, `factory` 41–80, `ice` 81–120, `gravity` 121–160, `inferno` 161–200).
+- **Temática sin niveles:** una entrada de `THEMES` sin niveles sale en el menú como «Próximamente» y no se puede abrir. Ahora es `jungle` (201–240). Para estrenarla: crear `theme6_jungle.json`, importarlo en `src/levels/index.ts`, añadir sus tiempos a `par-times.json`, y ampliar el generador, `verify` y los textos que dicen 200 niveles y 5 temáticas. El menú, los totales y el desbloqueo se ajustan solos.
 - Cada nivel es un JSON tipado validado contra `LevelSchema.ts` con:
   - `id` (`1..200`), `themeId`, `name`, `grid` (18×32).
   - Caracteres permitidos en `grid`: `.` (aire), `#` (sólido), `I` (hielo resbaladizo), `J` (trampolín), `^` `v` `<` `>` (pinchos), `B` (botón), `G` (puerta inicial).

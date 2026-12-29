@@ -344,7 +344,7 @@ export function findInitialGoal(level: LevelDefinition): TileCoord {
 
 export function validateLevelDefinition(level: LevelDefinition): string[] {
   const errors: string[] = [];
-  const validThemes = new Set<ThemeId>(['dungeon', 'factory', 'ice', 'gravity', 'inferno']);
+  const validThemes = new Set<ThemeId>(['dungeon', 'factory', 'ice', 'gravity', 'inferno', 'jungle']);
   if (!validThemes.has(level.themeId)) {
     errors.push(`Nivel ${level.id}: themeId inválido '${level.themeId}'.`);
   }
