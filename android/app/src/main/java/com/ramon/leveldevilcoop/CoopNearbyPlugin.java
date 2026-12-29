@@ -1,8 +1,11 @@
 package com.ramon.leveldevilcoop;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.pm.PackageManager;
+import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
@@ -17,6 +20,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.android.gms.nearby.Nearby;
 import com.google.android.gms.nearby.connection.AdvertisingOptions;
+import com.google.android.gms.nearby.connection.BandwidthInfo;
 import com.google.android.gms.nearby.connection.ConnectionInfo;
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback;
 import com.google.android.gms.nearby.connection.ConnectionResolution;
@@ -32,7 +36,9 @@ import com.google.android.gms.nearby.connection.Strategy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @CapacitorPlugin(
         name = "CoopNearby",
@@ -64,6 +70,17 @@ public class CoopNearbyPlugin extends Plugin {
     private static final String SERVICE_ID = "com.ramon.leveldevilcoop.nearby";
     private static final Strategy STRATEGY = Strategy.P2P_POINT_TO_POINT;
 
+    /** Mensajes rápidos que pueden estar saliendo a la vez; el resto espera y solo se guarda el último. */
+    private static final int MAX_IN_FLIGHT = 2;
+    /** Si Nearby no confirma la salida en este tiempo, se sigue enviando sin esperar más. */
+    private static final long IN_FLIGHT_TIMEOUT_MS = 200;
+
+    private final Object fastLock = new Object();
+    private final Set<Long> inFlight = new HashSet<>();
+    private long inFlightSinceMs = 0;
+    private byte[] waitingLatest = null;
+
+    private WifiManager.WifiLock wifiLock = null;
     private ConnectionsClient connectionsClient;
     private String connectedEndpointId = null;
     private String connectedEndpointName = null;
@@ -224,6 +241,67 @@ public class CoopNearbyPlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * Para posiciones e inputs: solo importa el más reciente. Nearby entrega todo y en orden, así
+     * que con la radio saturada los mensajes viejos harían cola y la partida iría cada vez más tarde.
+     */
+    @PluginMethod
+    public void sendLatest(PluginCall call) {
+        String data = call.getString("data");
+        if (data != null) {
+            synchronized (fastLock) {
+                waitingLatest = data.getBytes(StandardCharsets.UTF_8);
+                if (SystemClock.elapsedRealtime() - inFlightSinceMs > IN_FLIGHT_TIMEOUT_MS) {
+                    inFlight.clear();
+                }
+                flushLatest();
+            }
+        }
+        call.resolve();
+    }
+
+    /** Llamar con `fastLock` tomado. */
+    private void flushLatest() {
+        if (waitingLatest == null || connectedEndpointId == null || inFlight.size() >= MAX_IN_FLIGHT) return;
+        Payload payload = Payload.fromBytes(waitingLatest);
+        waitingLatest = null;
+        inFlight.add(payload.getId());
+        inFlightSinceMs = SystemClock.elapsedRealtime();
+        connectionsClient.sendPayload(connectedEndpointId, payload);
+    }
+
+    private void resetFastLane() {
+        synchronized (fastLock) {
+            inFlight.clear();
+            waitingLatest = null;
+        }
+    }
+
+    /** Mantiene la radio Wi-Fi despierta durante la partida, en vez de dormirla a ratos para ahorrar. */
+    @PluginMethod
+    public void setLowLatency(PluginCall call) {
+        if (Boolean.TRUE.equals(call.getBoolean("enabled", false))) acquireWifiLock();
+        else releaseWifiLock();
+        call.resolve();
+    }
+
+    private synchronized void acquireWifiLock() {
+        if (wifiLock == null) {
+            WifiManager wifi = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return;
+            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            wifiLock = wifi.createWifiLock(mode, "leveldevilcoop:partida");
+            wifiLock.setReferenceCounted(false);
+        }
+        wifiLock.acquire();
+    }
+
+    private synchronized void releaseWifiLock() {
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+    }
+
     @PluginMethod
     public void disconnect(PluginCall call) {
         cleanupConnections();
@@ -233,10 +311,12 @@ public class CoopNearbyPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         cleanupConnections();
+        releaseWifiLock();
         super.handleOnDestroy();
     }
 
     private void cleanupConnections() {
+        resetFastLane();
         if (connectionsClient != null) {
             connectionsClient.stopAdvertising();
             connectionsClient.stopDiscovery();
@@ -281,6 +361,7 @@ public class CoopNearbyPlugin extends Plugin {
         public void onConnectionResult(@NonNull String endpointId, @NonNull ConnectionResolution result) {
             int statusCode = result.getStatus().getStatusCode();
             if (statusCode == ConnectionsStatusCodes.STATUS_OK) {
+                resetFastLane();
                 connectedEndpointId = endpointId;
                 connectionsClient.stopAdvertising();
                 connectionsClient.stopDiscovery();
@@ -293,6 +374,14 @@ public class CoopNearbyPlugin extends Plugin {
                 connectedEndpointName = null;
                 emitError("Conexión rechazada o fallida (código " + statusCode + ").");
             }
+        }
+
+        /** Nearby suele empezar por Bluetooth y pasar solo a Wi-Fi, mucho más rápido, si puede. */
+        @Override
+        public void onBandwidthChanged(@NonNull String endpointId, @NonNull BandwidthInfo info) {
+            JSObject obj = new JSObject();
+            obj.put("quality", info.getQuality());
+            notifyListeners("bandwidth", obj);
         }
 
         @Override
@@ -323,7 +412,10 @@ public class CoopNearbyPlugin extends Plugin {
 
         @Override
         public void onPayloadTransferUpdate(@NonNull String endpointId, @NonNull PayloadTransferUpdate update) {
-            // Solo se usan payloads de bytes pequeños en memoria
+            if (update.getStatus() == PayloadTransferUpdate.Status.IN_PROGRESS) return;
+            synchronized (fastLock) {
+                if (inFlight.remove(update.getPayloadId())) flushLatest();
+            }
         }
     };
 }

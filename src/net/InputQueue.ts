@@ -4,6 +4,8 @@ import { emptyInput, inputFromBits, type InputState } from '../input/InputTypes.
 const STARVED_RELEASE_TICKS = 20;
 /** Más cola que esto solo es retraso acumulado por un corte: se descarta de golpe. */
 const MAX_QUEUED = 14;
+/** Más ticks seguidos que estos sin inputs son un corte, no la irregularidad normal de la red. */
+const CUT_TICKS = 6;
 const FAST_WINDOW_TICKS = 30;
 const SLOW_WINDOW_TICKS = 120;
 
@@ -53,6 +55,8 @@ export class InputQueue {
       this.starvedTicks++;
       if (this.starvedTicks > STARVED_RELEASE_TICKS) this.bits = 0;
     } else {
+      // Tras un corte llega todo de golpe: medir desde ya cuánto sobra, para no arrastrar el retraso
+      if (this.starvedTicks > CUT_TICKS) this.resetWindow();
       this.starvedTicks = 0;
       this.bits = head;
     }

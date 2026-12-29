@@ -74,6 +74,12 @@ const FIXED_COLORS = {
   doorWin: '#10b981',
 };
 
+/** Parte del nivel que no cambia de un frame a otro, dibujada una sola vez del tamaño del canvas. */
+interface StaticLayer {
+  canvas: HTMLCanvasElement;
+  key: readonly unknown[];
+}
+
 export class Renderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -83,10 +89,12 @@ export class Renderer {
   private dpr = 1;
   private viewW = 960;
   private viewH = 540;
+  private backdrop: StaticLayer | null = null;
+  private tiles: StaticLayer | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { alpha: false });
     if (!context) {
       throw new Error('No se pudo inicializar CanvasRenderingContext2D.');
     }
@@ -101,6 +109,7 @@ export class Renderer {
     this.viewH = Math.max(200, Math.round(rect.height || window.innerHeight));
     this.canvas.width = Math.round(this.viewW * this.dpr);
     this.canvas.height = Math.round(this.viewH * this.dpr);
+    this.backdrop = this.tiles = null;
     return { width: this.viewW, height: this.viewH };
   }
 
@@ -155,10 +164,6 @@ export class Renderer {
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // Fondo exterior temático
-    ctx.fillStyle = pal.outerBg;
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
-
     // Escala 16:9 centrada
     const scale = Math.min(this.viewW / WORLD_WIDTH, this.viewH / WORLD_HEIGHT);
     const offsetX = Math.floor((this.viewW - WORLD_WIDTH * scale) * 0.5);
@@ -167,45 +172,40 @@ export class Renderer {
     const shakeX = this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeStrength : 0;
     const shakeY = this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeStrength : 0;
 
+    // El fondo ya lo tapa todo, salvo los bordes que deja al descubierto una sacudida
+    if (this.shakeTime > 0) {
+      ctx.fillStyle = pal.outerBg;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+
     ctx.save();
     ctx.translate(offsetX + shakeX * scale, offsetY + shakeY * scale);
     ctx.scale(scale, scale);
 
-    // Fondo del nivel
-    ctx.fillStyle = snap.derived.controlsInverted ? pal.worldBgInverted : pal.worldBg;
-    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    const blit = (layer: HTMLCanvasElement) => {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, shakeX * scale * this.dpr, shakeY * scale * this.dpr);
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+    };
+    const prepare = (layer: CanvasRenderingContext2D) => {
+      layer.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      layer.translate(offsetX, offsetY);
+      layer.scale(scale, scale);
+    };
 
-    // Rejilla sutil
-    ctx.strokeStyle = pal.worldGrid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let c = 1; c < GRID_COLS; c++) {
-      ctx.moveTo(c * TILE_SIZE, 0);
-      ctx.lineTo(c * TILE_SIZE, WORLD_HEIGHT);
-    }
-    for (let r = 1; r < GRID_ROWS; r++) {
-      ctx.moveTo(0, r * TILE_SIZE);
-      ctx.lineTo(WORLD_WIDTH, r * TILE_SIZE);
-    }
-    ctx.stroke();
+    this.backdrop = this.staticLayer(this.backdrop, [snap.level, snap.derived.controlsInverted], (layer) => {
+      layer.fillStyle = pal.outerBg;
+      layer.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      prepare(layer);
+      this.drawBackdrop(layer, snap, pal);
+    });
+    blit(this.backdrop.canvas);
 
     // Efecto visual de viento
     if (Math.abs(snap.derived.windVx) > 1) {
       this.drawWindLines(ctx, snap.derived.windVx, snap.timeS);
     }
-
-    // Título discreto (y subtítulo SOLO en los niveles tutorial 1–3). Cero carteles de spoiler.
-    ctx.save();
-    ctx.fillStyle = pal.titleColor;
-    ctx.font = '800 18px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(snap.level.name.toUpperCase(), WORLD_WIDTH * 0.5, 62);
-    if (snap.level.subtitle) {
-      ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = pal.subtitleColor;
-      ctx.fillText(snap.level.subtitle, WORLD_WIDTH * 0.5, 81);
-    }
-    ctx.restore();
 
     // Puerta meta
     const insideCount = (snap.players[0].inGoal ? 1 : 0) + (snap.players[1].inGoal ? 1 : 0);
@@ -216,27 +216,11 @@ export class Renderer {
       this.drawGoal(ctx, d.col, d.row, 0, snap.timeS, pal);
     }
 
-    // Tiles del mapa
-    for (let r = 0; r < GRID_ROWS; r++) {
-      for (let c = 0; c < GRID_COLS; c++) {
-        const ch = snap.derived.tiles[r][c];
-        const x = c * TILE_SIZE;
-        const y = r * TILE_SIZE;
-        if (snap.derived.fakeFloors[r][c]) {
-          this.drawFakeFloor(ctx, x, y, pal);
-          continue;
-        }
-        if (ch === '#') {
-          this.drawSolidTile(ctx, x, y, pal);
-        } else if (ch === 'I') {
-          this.drawIceTile(ctx, x, y);
-        } else if (ch === 'J') {
-          this.drawBounceTile(ctx, x, y, pal);
-        } else if (ch === '^' || ch === 'v' || ch === '<' || ch === '>') {
-          this.drawSpikeTile(ctx, x, y, ch, pal);
-        }
-      }
-    }
+    this.tiles = this.staticLayer(this.tiles, [snap.level, snap.derived], (layer) => {
+      prepare(layer);
+      this.drawTiles(layer, snap.derived, pal);
+    });
+    blit(this.tiles.canvas);
 
     // Láseres intermitentes
     for (const laser of snap.level.lasers ?? []) {
@@ -297,6 +281,81 @@ export class Renderer {
 
     if (snap.touchControls && snap.touchControls.isEnabled()) {
       this.drawTouchControls(ctx, snap.touchControls, snap.touchInput);
+    }
+  }
+
+  /**
+   * Dibujar cada bloque, línea y texto en todos los frames es lo que más cuesta, y en un móvil
+   * modesto impide llegar a la frecuencia de la pantalla. Se repite solo cuando cambia `key`.
+   */
+  private staticLayer(
+    current: StaticLayer | null,
+    key: readonly unknown[],
+    draw: (ctx: CanvasRenderingContext2D) => void
+  ): StaticLayer {
+    if (current && current.key.every((k, i) => k === key[i])) return current;
+    const canvas = current?.canvas ?? document.createElement('canvas');
+    canvas.width = this.canvas.width; // Asignar el tamaño también lo borra
+    canvas.height = this.canvas.height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) draw(ctx);
+    return { canvas, key };
+  }
+
+  private drawBackdrop(ctx: CanvasRenderingContext2D, snap: RenderSnapshot, pal: ThemePalette): void {
+    // Fondo del nivel
+    ctx.fillStyle = snap.derived.controlsInverted ? pal.worldBgInverted : pal.worldBg;
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Rejilla sutil
+    ctx.strokeStyle = pal.worldGrid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let c = 1; c < GRID_COLS; c++) {
+      ctx.moveTo(c * TILE_SIZE, 0);
+      ctx.lineTo(c * TILE_SIZE, WORLD_HEIGHT);
+    }
+    for (let r = 1; r < GRID_ROWS; r++) {
+      ctx.moveTo(0, r * TILE_SIZE);
+      ctx.lineTo(WORLD_WIDTH, r * TILE_SIZE);
+    }
+    ctx.stroke();
+
+    // Título discreto (y subtítulo SOLO en los niveles tutorial 1–3). Cero carteles de spoiler.
+    ctx.save();
+    ctx.fillStyle = pal.titleColor;
+    ctx.font = '800 18px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(snap.level.name.toUpperCase(), WORLD_WIDTH * 0.5, 62);
+    if (snap.level.subtitle) {
+      ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = pal.subtitleColor;
+      ctx.fillText(snap.level.subtitle, WORLD_WIDTH * 0.5, 81);
+    }
+    ctx.restore();
+  }
+
+  private drawTiles(ctx: CanvasRenderingContext2D, derived: DerivedLevelState, pal: ThemePalette): void {
+    // Tiles del mapa
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const ch = derived.tiles[r][c];
+        const x = c * TILE_SIZE;
+        const y = r * TILE_SIZE;
+        if (derived.fakeFloors[r][c]) {
+          this.drawFakeFloor(ctx, x, y, pal);
+          continue;
+        }
+        if (ch === '#') {
+          this.drawSolidTile(ctx, x, y, pal);
+        } else if (ch === 'I') {
+          this.drawIceTile(ctx, x, y);
+        } else if (ch === 'J') {
+          this.drawBounceTile(ctx, x, y, pal);
+        } else if (ch === '^' || ch === 'v' || ch === '<' || ch === '>') {
+          this.drawSpikeTile(ctx, x, y, ch, pal);
+        }
+      }
     }
   }
 

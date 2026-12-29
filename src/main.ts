@@ -17,7 +17,7 @@ import { TouchControls } from './input/TouchControls.ts';
 import { LEVELS, TOTAL_LEVELS, getLevelsByTheme, getParSeconds } from './levels/index.ts';
 import { GRID_COLS, GRID_ROWS } from './levels/LevelSchema.ts';
 import { THEMES, getThemeMeta, type ThemeId } from './levels/Themes.ts';
-import type { GameTransport, PingKind } from './net/GameTransport.ts';
+import type { GameTransport, LinkRoute, PingKind } from './net/GameTransport.ts';
 import { NearbyTransport, isNearbyNativeAvailable, type NearbyEndpoint } from './net/NearbyTransport.ts';
 import { PeerJSTransport, type PeerRoom } from './net/PeerJSTransport.ts';
 import { Reconnector } from './net/Reconnector.ts';
@@ -137,6 +137,7 @@ const session = new GameSession(renderer, keyboard, touch, sfx, haptics, {
   onPlayed: (levelId, timeS, deaths) => {
     progress.recordPlayed(progress.getActiveP1().id, levelId, timeS, deaths);
   },
+  onRemoteLeft: () => leaveGame(`${remotePlayerName} ha salido de la partida.`),
   onLinkSilent: () => startReconnectWindow('No llega señal del otro móvil.'),
   onRemoteVersion: (remote) => {
     if (versionChecked) return;
@@ -211,9 +212,10 @@ function stopActiveTransports(): void {
   lastNetMeta = null;
   initialProgressSynced = false;
   versionChecked = false;
-  peerTransport?.disconnect();
+  const farewell = session.farewell();
+  peerTransport?.disconnect(farewell);
   peerTransport = null;
-  nearbyTransport?.disconnect();
+  nearbyTransport?.disconnect(farewell);
   nearbyTransport = null;
   remoteUnlockedLevel = TOTAL_LEVELS;
 }
@@ -900,6 +902,29 @@ function renderHud(): string {
   `;
 }
 
+const ROUTE_NAMES: Record<LinkRoute, string> = {
+  lan: 'directa por el mismo Wi‑Fi',
+  direct: 'directa por internet',
+  relay: 'a través de un servidor intermedio',
+  'nearby-wifi': 'de móvil a móvil por Wi‑Fi',
+  'nearby-bluetooth': 'de móvil a móvil por Bluetooth',
+  unknown: 'comprobando…',
+};
+
+let linkText = '';
+
+/** Solo cambia su línea: repintar todo el menú cada segundo estorbaría al pulsar los botones. */
+async function refreshLinkInfo(): Promise<void> {
+  if (activeModal?.type !== 'hamburger') return;
+  const info = await session.linkInfo().catch(() => null);
+  linkText = info
+    ? `Conexión ${ROUTE_NAMES[info.route]}${info.pingMs === null ? '' : ` · ${Math.round(info.pingMs)} ms de ida y vuelta`}`
+    : '';
+  const line = document.getElementById('link-info');
+  if (line) line.textContent = linkText;
+}
+window.setInterval(() => void refreshLinkInfo(), 1000);
+
 function renderHamburgerModal(): string {
   const isGuest = hudState.mode === 'guest';
   const sc = touch.getScale();
@@ -909,6 +934,7 @@ function renderHamburgerModal(): string {
       <div class="modal-card">
         <h2>Menú de partida</h2>
         <p class="modal-text">${escapeHtml(hudState.levelName)} · Nivel común desbloqueado: <strong>${getEffectiveUnlocked()}</strong></p>
+        <p class="modal-text" id="link-info">${escapeHtml(linkText)}</p>
         <div class="hamburger-list">
           <button class="btn btn-primary" data-back data-action="close-modal-resume">Reanudar</button>
           <button class="btn btn-levels" data-action="open-levels-from-playing">Niveles</button>
@@ -1531,11 +1557,13 @@ uiRoot.addEventListener('click', (e) => {
       session.setPaused(true);
       activeModal = { type: 'hamburger' };
       renderUI();
+      void refreshLinkInfo();
       break;
     case 'back-hamburger':
       session.setPaused(true);
       activeModal = { type: 'hamburger' };
       renderUI();
+      void refreshLinkInfo();
       break;
     case 'close-modal-resume':
       activeModal = null;

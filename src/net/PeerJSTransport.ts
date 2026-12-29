@@ -1,6 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs';
 import { APP_CONFIG } from '../config.ts';
-import { LineFramer, type GameTransport, type TransportState } from './GameTransport.ts';
+import { FAREWELL_MS, LineFramer, type GameTransport, type LinkRoute, type TransportState } from './GameTransport.ts';
+import { setWifiLowLatency } from './NearbyTransport.ts';
 
 /**
  * Canal rápido (sin orden ni reenvíos) paralelo al de PeerJS. Al ser `negotiated`, los dos
@@ -9,6 +10,9 @@ import { LineFramer, type GameTransport, type TransportState } from './GameTrans
 const FAST_CHANNEL_ID = 101;
 /** Aviso, por el canal fiable, de que este lado ya puede recibir por el rápido. */
 const FAST_READY = 'F|1';
+
+/** Con esto sin salir todavía, la red va atascada: más vale esperar a un dato nuevo que hacer cola. */
+const MAX_BUFFERED_BYTES = 2000;
 
 const HOST_TIMEOUT_MS = 12_000;
 /**
@@ -199,6 +203,7 @@ export class PeerJSTransport implements GameTransport {
       if (this.openTimer !== null) window.clearTimeout(this.openTimer);
       this.openTimer = null;
       this.openFastChannel(conn);
+      setWifiLowLatency(true);
       this.emitState('connected', this.roomCode);
     });
 
@@ -254,12 +259,17 @@ export class PeerJSTransport implements GameTransport {
     }
   }
 
+  public get everyTick(): boolean {
+    return this.remoteFastReady && this.fastChannel?.readyState === 'open';
+  }
+
   public sendFast(message: string): void {
     const channel = this.fastChannel;
-    if (!channel || !this.remoteFastReady || channel.readyState !== 'open') {
-      this.send(message);
+    if (!channel || !this.everyTick) {
+      if ((this.conn?.dataChannel?.bufferedAmount ?? 0) < MAX_BUFFERED_BYTES) this.send(message);
       return;
     }
+    if (channel.bufferedAmount >= MAX_BUFFERED_BYTES) return;
     try {
       channel.send(message);
     } catch {
@@ -276,12 +286,38 @@ export class PeerJSTransport implements GameTransport {
     }
   }
 
-  public disconnect(): void {
+  public async route(): Promise<LinkRoute> {
+    const stats = await this.conn?.peerConnection?.getStats();
+    if (!stats) return 'unknown';
+    const byId = new Map<string, Record<string, unknown>>();
+    stats.forEach((s) => byId.set(s.id, s));
+    for (const s of byId.values()) {
+      if (s.type !== 'candidate-pair' || !s.nominated || s.state !== 'succeeded') continue;
+      const ends = [s.localCandidateId, s.remoteCandidateId].map((id) => byId.get(String(id))?.candidateType);
+      if (ends.includes('relay')) return 'relay';
+      return ends.every((t) => t === 'host') ? 'lan' : 'direct';
+    }
+    return 'unknown';
+  }
+
+  public disconnect(farewell?: string): void {
+    const { conn, peer } = this;
+    if (farewell && conn?.open) {
+      this.send(farewell);
+      // Se dejan vivos un instante, ya sin nadie que los escuche, para que salga el mensaje
+      this.conn = null;
+      this.peer = null;
+      window.setTimeout(() => {
+        conn.close();
+        peer?.destroy();
+      }, FAREWELL_MS);
+    }
     this.cleanup(true);
   }
 
   private cleanup(emit: boolean): void {
     this.clearTimers();
+    setWifiLowLatency(false);
     // Se sueltan antes de cerrarlos para que sus últimos avisos ya no cuenten
     const { conn, peer } = this;
     this.conn = null;
