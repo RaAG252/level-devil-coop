@@ -20,6 +20,12 @@ const HOST_TIMEOUT_MS = 12_000;
  * que se repite pronto; las siguientes esperan más, por si solo es que la red va lenta.
  */
 const JOIN_TIMEOUTS_MS = [6000, 10_000, 15_000];
+/**
+ * Al recuperar una partida se insiste más a menudo: la llamada que sale mientras el otro móvil aún no
+ * tiene red se pierde, y hasta la siguiente no hay forma de volver.
+ */
+const REJOIN_TIMEOUTS_MS = [5000, 5000, 9000];
+const REHOST_TIMEOUT_MS = 6000;
 const SIGNALING_RETRY_MS = 2000;
 /** Un canal abierto recibe al menos un latido cada 2 s: con este silencio, el otro lado ya no está. */
 const STALE_CONN_MS = 4000;
@@ -93,7 +99,7 @@ export class PeerJSTransport implements GameTransport {
     const peer = new Peer(peerId, { debug: 0, token: this.roomToken });
     this.peer = peer;
     let opened = false;
-    this.startOpenTimer(HOST_TIMEOUT_MS, () => this.fail('El servidor de salas no responde.'));
+    this.startOpenTimer(room ? REHOST_TIMEOUT_MS : HOST_TIMEOUT_MS, () => this.fail('El servidor de salas no responde.'));
 
     peer.on('open', () => {
       if (this.peer !== peer) return;
@@ -132,7 +138,9 @@ export class PeerJSTransport implements GameTransport {
     });
   }
 
-  public join(rawCode: string, attempt = 0): void {
+  /** `rejoining`: se está recuperando una partida, no entrando por primera vez. */
+  public join(rawCode: string, rejoining = false, attempt = 0): void {
+    const timeouts = rejoining ? REJOIN_TIMEOUTS_MS : JOIN_TIMEOUTS_MS;
     const clean = rawCode.trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
     if (clean.length !== 4) {
       this.emitState('error', 'Introduce un código válido de 4 letras.');
@@ -146,8 +154,8 @@ export class PeerJSTransport implements GameTransport {
 
     const peer = new Peer({ debug: 0 });
     this.peer = peer;
-    this.startOpenTimer(JOIN_TIMEOUTS_MS[attempt], () => {
-      if (attempt + 1 < JOIN_TIMEOUTS_MS.length) this.join(clean, attempt + 1);
+    this.startOpenTimer(timeouts[attempt], () => {
+      if (attempt + 1 < timeouts.length) this.join(clean, rejoining, attempt + 1);
       else this.fail(`La sala ${clean} no responde.`);
     });
 

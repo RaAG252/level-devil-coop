@@ -17,6 +17,8 @@ import { encodeInput, encodeSnapshot, parseMessage } from '../src/net/GameTransp
 import { InputQueue } from '../src/net/InputQueue.ts';
 import { Reconnector } from '../src/net/Reconnector.ts';
 import { decodeRecording } from './levelgen/solver.ts';
+import { nearbyRecovery, onlineRecovery } from './netplay/rejoin.ts';
+import { Link, Phone, now, run } from './netplay/twoPhones.ts';
 
 interface Net {
   /** Retraso de ida, en ticks de 60 Hz. */
@@ -281,3 +283,147 @@ mock.timers.tick(60_000);
 assert.equal(attempts.length, before, 'Tras reconectar no quedan reintentos pendientes');
 mock.timers.reset();
 console.log('✓ Reconexión: insiste cada 1,5 s dentro de un plazo único');
+
+// 5. Dos partidas completas y un corte breve: los dos se paran, se avisa y se sigue donde estaba.
+const player = { unlockedLevel: 200, playerName: 'Prueba' };
+function connect(): { link: Link; host: Phone; guest: Phone } {
+  const link = new Link();
+  const host = new Phone();
+  const guest = new Phone();
+  host.session.startHost(link.host, 1, player);
+  guest.session.startGuest(link.guest, player);
+  run(2, link, [host, guest]);
+  return { link, host, guest };
+}
+for (const cutS of [2, 4, 6]) {
+  const { link, host, guest } = connect();
+  const start = host.worldTick();
+  link.cut = true;
+  run(cutS, link, [host, guest]);
+  const alone = (host.worldTick() - start) / 60;
+  assert.ok(alone < 0.5, `Con un corte de ${cutS} s, el Host juega solo ${alone.toFixed(1)} s`);
+  assert.ok(host.hud?.waitingLink && guest.hud?.waitingLink, 'Los dos móviles deben avisar de que falta señal');
+  link.cut = false;
+  const back = host.worldTick();
+  run(1, link, [host, guest]);
+  assert.ok(host.worldTick() - back > 45, 'Al volver la señal la partida sigue sola');
+  assert.ok(!host.hud?.waitingLink && !guest.hud?.waitingLink, 'El aviso se quita al volver la señal');
+  assert.equal(host.silentAt ?? guest.silentAt, null, 'Un corte breve no obliga a reconectar');
+}
+console.log('✓ Cortes de 2 a 6 s: los dos móviles esperan y siguen sin reconectar');
+
+// 5a. Con la irregularidad normal de una red móvil, el Host no se para.
+{
+  const { link, host, guest } = connect();
+  const start = host.worldTick();
+  let frame = 0;
+  run(20, link, [host, guest], () => {
+    link.cut = frame++ % 60 < 15; // Un hueco de 250 ms cada segundo
+  });
+  const lost = 20 - (host.worldTick() - start) / 60;
+  assert.ok(lost < 0.1, `El Host se para ${lost.toFixed(1)} s de 20 con huecos cortos`);
+}
+
+// 5b. Una pausa larga no es un corte, ni al reanudar.
+{
+  const { link, host, guest } = connect();
+  guest.session.setPaused(true);
+  run(20, link, [host, guest]);
+  assert.ok(host.hud?.remotePaused && !host.hud.waitingLink, 'En pausa no falta señal');
+  guest.session.setPaused(false);
+  let warned = false;
+  run(1, link, [host, guest], () => (warned ||= !!host.hud?.waitingLink || !!guest.hud?.waitingLink));
+  assert.ok(!warned, 'Al quitar la pausa no debe saltar el aviso');
+}
+
+// 5c. Se recupera la conexión con un móvil en segundo plano: el otro no juega contra nadie.
+for (const away of ['host', 'guest'] as const) {
+  const phones = connect();
+  phones[away].hidden = true;
+  phones.host.session.detach();
+  phones.guest.session.detach();
+  const link = new Link();
+  phones.host.session.reattachHost(link.host, player);
+  phones.guest.session.reattachGuest(link.guest, player);
+  const start = phones.host.worldTick();
+  run(10, link, [phones.host, phones.guest]);
+  assert.ok((phones.host.worldTick() - start) / 60 < 0.5, 'El Host juega solo con el Invitado en segundo plano');
+  assert.ok(phones[away === 'host' ? 'guest' : 'host'].hud?.waitingLink, 'Falta el aviso de que se espera al otro');
+}
+
+// 5d. Se vuelve de segundo plano con la conexión muerta: se nota enseguida; si está viva, no se toca.
+for (const dead of [true, false]) {
+  const { link, host, guest } = connect();
+  guest.session.setPaused(true);
+  run(0.2, link, [host, guest]);
+  guest.hidden = true;
+  link.cut = dead;
+  run(30, link, dead ? [guest] : [host, guest]);
+  guest.hidden = false;
+  const back = now();
+  run(10, link, dead ? [guest] : [host, guest]);
+  if (!dead) assert.equal(guest.silentAt, null, 'Con la conexión viva no hay que reconectar al volver');
+  else assert.ok(guest.silentAt! - back < 2500, `Al volver se tarda ${(guest.silentAt! - back) / 1000} s en notar el corte`);
+}
+console.log('✓ Segundo plano: nadie juega solo y, al volver, un corte se nota en 2 s');
+
+// 5e. Tras reconectar a mitad de nivel, las cajas, llaves y palancas están en el mismo sitio en los dos móviles.
+let movedObjects = 0;
+let worstBox = 0;
+for (const level of levels.filter((l) => l.boxes?.length || l.keys?.length || l.levers?.length)) {
+  const rec = decodeRecording(solutions.find((s) => s.id === level.id)!.solutions[0]);
+  const { host, guest } = connect();
+  const worlds = [
+    (host.session as unknown as { sim: PhysicsSim }).sim,
+    (guest.session as unknown as { predictor: GuestPredictor }).predictor.sim,
+  ];
+  const objects = (w: PhysicsSim) => ({ boxes: w.boxes.map((b) => [b.x, b.y]), keys: w.keys, levers: w.leverRight });
+  const play = new Link();
+  host.session.detach();
+  guest.session.detach();
+  host.session.reattachHost(play.host, player);
+  guest.session.reattachGuest(play.guest, player);
+  host.session.selectLevel(level.id);
+  worlds[0] = (host.session as unknown as { sim: PhysicsSim }).sim;
+  const atStart = JSON.stringify(objects(worlds[0]));
+  run((rec.length * 0.6) / 60, play, [host, guest], () => {
+    host.input = inputFromBits((rec[worlds[0].currentTick] ?? 0) & 7);
+    guest.input = inputFromBits(((rec[worlds[1].currentTick] ?? 0) >> 3) & 7);
+  });
+  if (JSON.stringify(objects(worlds[0])) !== atStart) movedObjects++;
+  host.input = guest.input = emptyInput();
+  play.cut = true;
+  run(1, play, [host, guest]);
+  host.session.detach();
+  guest.session.detach();
+  const again = new Link();
+  host.session.reattachHost(again.host, player);
+  guest.session.reattachGuest(again.guest, player);
+  run(1.5, again, [host, guest]);
+  const [real, seen] = worlds.map(objects);
+  const apart = `Nivel ${level.id}: tras reconectar, los objetos no coinciden en los dos móviles`;
+  assert.deepEqual([seen.keys, seen.levers], [real.keys, real.levers], apart);
+  worstBox = Math.max(worstBox, ...real.boxes.map(([x, y], i) => Math.hypot(x - seen.boxes[i][0], y - seen.boxes[i][1])));
+  assert.ok(worstBox < 0.1, `${apart} (${worstBox.toFixed(2)} px)`);
+}
+assert.ok(movedObjects >= 20, `Solo se han movido objetos en ${movedObjects} niveles: la prueba no comprueba nada`);
+console.log(`✓ Reconexión a mitad de nivel: cajas, llaves y palancas coinciden en los dos móviles (${movedObjects} niveles, máximo ${worstBox.toFixed(3)} px)`);
+
+// 6. Cuánto se tarda en volver a jugar desde que hay red otra vez.
+mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+for (const [who, offline, medianS, worstS] of [
+  ['el Host', ['host'], 7, 14],
+  ['el Invitado', ['guest'], 3, 6],
+  ['los dos', ['host', 'guest'], 7, 14],
+] as const) {
+  const waits: number[] = [];
+  for (let cutMs = 7000; cutMs <= 45_000; cutMs += 500) waits.push(onlineRecovery(cutMs, offline));
+  waits.sort((a, b) => a - b);
+  const [median, worst] = [waits[waits.length >> 1], waits[waits.length - 1]];
+  assert.ok(median <= medianS && worst <= worstS, `Si pierde la red ${who}, se tarda ${median} s, y hasta ${worst} s`);
+  console.log(`✓ Pierde la red ${who}: se vuelve a jugar en ${median.toFixed(1)} s (peor caso, ${worst.toFixed(1)} s)`);
+}
+const nearbyWaits = [await nearbyRecovery({}), await nearbyRecovery({ unanswered: 1 }), await nearbyRecovery({ blindSearches: 1 })];
+assert.ok(Math.max(...nearbyWaits) < 25, `Nearby se queda parado: ${nearbyWaits.join(', ')} s`);
+mock.timers.reset();
+console.log(`✓ Nearby: si la radio no contesta, se reintenta (${nearbyWaits.map((s) => s.toFixed(1)).join(', ')} s)`);

@@ -44,6 +44,8 @@ export interface SessionHudCallbacks {
     won: boolean;
     hasNextLevel: boolean;
     remotePaused: boolean;
+    /** El otro móvil ha dejado de enviar su partida: se espera a que vuelva o a dar el corte por hecho. */
+    waitingLink: boolean;
     customLevel: boolean;
   }) => void;
   /** `timeS`: duración del intento ganador, desde la última reaparición. */
@@ -74,6 +76,15 @@ const LEGACY_INTERP_DELAY_MS = 70;
 const HEARTBEAT_MS = 2000;
 /** Tres latidos perdidos. WebRTC puede tardar medio minuto en dar el canal por cerrado. */
 const LINK_SILENT_MS = 6500;
+/**
+ * Sin inputs del Invitado durante este tiempo, el Host para el mundo: si siguiera, su compañero
+ * moriría sin poder hacer nada. Más corto, la irregularidad normal de la red lo pararía a menudo.
+ */
+const HOST_HOLD_MS = 400;
+/** Cuándo se avisa de la espera. Es lo que aguanta la predicción del Invitado antes de pararse. */
+const LINK_WAIT_MS = 750;
+/** Al volver a la app, plazo para que el otro móvil conteste antes de reconectar. */
+const RESUME_ANSWER_MS = 2000;
 const PLAYED_REPORT_S = 10;
 const PING_DURATION_S = 1.8;
 /** Frames con los que se mide la fluidez: un segundo a 120 Hz. */
@@ -126,6 +137,9 @@ export class GameSession {
   private pingTimes: number[] = [];
   private lastHeartbeatMs = 0;
   private lastHeardMs = 0;
+  /** Último input o snapshot del otro móvil. Los latidos no cuentan: también los envía quien no juega. */
+  private lastPlayMs = 0;
+  private waitingLink = false;
   private remoteVersion: string | null = null;
   private guestRecordedRun: number | null = null;
   private simTickCounter = 0;
@@ -197,8 +211,7 @@ export class GameSession {
       this.lastFrameMs = nowMs;
       this.frameTimes[this.frameCount++ % FRAMES_MEASURED] = rawDt;
       const frameDt = Math.max(0, Math.min(0.1, rawDt));
-      // Al volver de segundo plano, el silencio era nuestro: dar al otro ocasión de hablar
-      if (rawDt > 1) this.lastHeardMs = nowMs;
+      if (rawDt > 1) this.checkLinkAfterSleep(nowMs);
       this.elapsedS += frameDt;
 
       const startMs = performance.now();
@@ -209,6 +222,13 @@ export class GameSession {
       this.rafId = window.requestAnimationFrame(tick);
     };
     this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  /** Al volver de segundo plano, el silencio era nuestro: preguntar al otro y darle ocasión de contestar. */
+  private checkLinkAfterSleep(nowMs: number): void {
+    this.lastHeardMs = Math.max(this.lastHeardMs, nowMs - LINK_SILENT_MS + RESUME_ANSWER_MS);
+    this.lastPlayMs = nowMs;
+    this.lastHeartbeatMs = nowMs - HEARTBEAT_MS;
   }
 
   public stopLoop(): void {
@@ -317,7 +337,8 @@ export class GameSession {
 
   private introduce(transport: GameTransport, me?: { unlockedLevel: number; playerName: string }): void {
     this.remoteVersion = null;
-    this.lastHeartbeatMs = this.lastHeardMs = performance.now();
+    this.waitingLink = false;
+    this.lastHeartbeatMs = this.lastHeardMs = this.lastPlayMs = performance.now();
     this.pingSentMs = 0;
     this.pingTimes = [];
     transport.send(encodeVersionEvent(APP_CONFIG.appVersion));
@@ -406,6 +427,7 @@ export class GameSession {
       const msg = parseMessage(line);
       if (!msg) return;
       if (msg.kind === 'input') {
+        this.lastPlayMs = performance.now();
         if (msg.history) this.guestInputs.push(msg.history.firstSeq, msg.history.bits);
         else this.guestInputs.pushLegacy(msg.input);
       } else if (msg.kind === 'heartbeat') {
@@ -477,6 +499,7 @@ export class GameSession {
       const msg = parseMessage(line);
       if (!msg) return;
       if (msg.kind === 'snapshot') {
+        this.lastPlayMs = performance.now();
         if (msg.detail) this.handleGuestSnapshot(msg.detail);
         else this.handleLegacySnapshot(msg);
       } else if (msg.kind === 'heartbeat') {
@@ -539,6 +562,7 @@ export class GameSession {
   public returnToMenu(previewLevelId = 1): void {
     this.reportPlayed();
     this.transport = null;
+    this.waitingLink = false;
     this.mode = 'menu';
     this.customLevelActive = false;
     this.localPaused = false;
@@ -681,15 +705,20 @@ export class GameSession {
       return;
     }
 
-    const isPaused = this.localPaused || this.remotePaused;
-    if (isPaused) {
+    if (this.localPaused || this.remotePaused) {
+      this.lastPlayMs = nowMs; // En pausa nadie envía partida: el plazo empieza al reanudar
+      this.setWaitingLink(false);
       return;
     }
+    const linkGapMs = this.transport ? nowMs - this.lastPlayMs : 0;
+    this.setWaitingLink(linkGapMs >= LINK_WAIT_MS);
 
     if (this.mode === 'guest') {
       this.updateGuest(frameDt, nowMs);
       return;
     }
+
+    if (linkGapMs >= HOST_HOLD_MS) return;
 
     // Local / Host: simulación autoritativa a 60 Hz
     if (this.sim.phase !== 'won') this.countPlayed(frameDt);
@@ -721,6 +750,12 @@ export class GameSession {
         }
       }
     }
+  }
+
+  private setWaitingLink(waiting: boolean): void {
+    if (this.waitingLink === waiting) return;
+    this.waitingLink = waiting;
+    this.notifyHud();
   }
 
   private updateGuest(frameDt: number, nowMs: number): void {
@@ -969,6 +1004,7 @@ export class GameSession {
       won: this.mode === 'guest' ? this.guestWon : this.sim.phase === 'won',
       hasNextLevel: !this.customLevelActive && this.level.id < TOTAL_LEVELS,
       remotePaused: this.remotePaused,
+      waitingLink: this.waitingLink,
       customLevel: this.customLevelActive,
     });
   }
