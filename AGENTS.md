@@ -77,12 +77,15 @@ Este archivo define las reglas persistentes del proyecto. Cualquier agente o des
 - **Versiones:** cada móvil envía `E|VER` siempre antes de `E|PRG`. Si llega `PRG` sin `VER`, el otro lleva la v1.3.1 o anterior. Si no coinciden, se pausa y se avisa, pero se puede jugar.
 - **Reconexión (`Reconnector.ts`, `startReconnectWindow` en `main.ts`):** 120 s con un plazo único que ningún fallo alarga. El corte se detecta por el cierre del canal o por 6,5 s sin recibir nada (`onLinkSilent`), porque WebRTC puede tardar medio minuto en avisar.
   - La sala se reabre con el mismo código **y el mismo token** (`PeerRoom`): tras un corte el servidor sigue dando el código por ocupado y sin el token lo rechaza.
+  - Todo intento tiene plazo, también en Nearby (`rejoin`): la radio o el servidor pueden no contestar nunca. Al recuperar una partida los plazos son más cortos que al entrar por primera vez.
   - Cada intento usa un transporte nuevo; los avisos de un transporte ya cerrado no deben llegar a la partida.
   - Al volver, el Host repite `E|WIN` si el nivel estaba ganado, por si el corte se lo llevó.
+- **Cortes breves (`GameSession.update`):** sin inputs del Invitado durante 0,4 s, el Host para el mundo para que P2 no muera sin control; a los 0,75 s los dos avisan con «Esperando señal». Cuentan los inputs y snapshots, no los latidos. El Invitado parado debe seguir enviando inputs, o ninguno arrancaría.
+- **Segundo plano:** una conexión que empieza o vuelve con la app oculta deja la partida en pausa. Al volver a la app se pregunta al otro móvil y se le dan 2 s para contestar.
 - **Offline sin cobertura (`NearbyTransport.ts` + `CoopNearbyPlugin.java`):** Google Nearby Connections con `Strategy.P2P_POINT_TO_POINT`, gestión de permisos Android 10–15+ y `acceptConnection` automático. En navegador web (`!Capacitor.isNativePlatform()`), mostrar aviso limpio sin romper la UI. Se envía cada tick solo cuando Nearby ya ha pasado de Bluetooth a Wi-Fi.
 - **Wi-Fi en baja latencia:** mientras hay partida, `setWifiLowLatency` mantiene despierta la radio (`WifiLock`); hay que soltarlo siempre al desconectar.
 - **Diagnóstico:** el menú `☰` muestra el camino de los datos (`route()`) y la ida y vuelta medida con los latidos.
-- **Pruebas de red:** `npm run verify` juega los 200 niveles con retraso simulado (`scripts/verify-net.ts`). Probar con dos pestañas en el mismo ordenador no sirve: no hay retraso.
+- **Pruebas de red:** `npm run verify` juega los 200 niveles con retraso simulado (`scripts/verify-net.ts`) y prueba cortes, segundo plano y reconexión con las clases reales y una red falsa (`scripts/netplay/`). Probar con dos pestañas en el mismo ordenador no sirve: no hay retraso.
 
 ## 6. Android y auto-actualización
 - **Capacitor:** v6 (compatible con JDK 17 y Android SDK 34).
