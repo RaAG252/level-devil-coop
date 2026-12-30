@@ -13,7 +13,7 @@ import {
   type TrapTicks,
 } from '../levels/LevelSchema.ts';
 import { getThemeMeta, type ThemePalette } from '../levels/Themes.ts';
-import type { DerivedLevelState } from './TriggerEngine.ts';
+import { KEY_HOME, KEY_USED, type DerivedLevelState, type KeyPlace } from './TriggerEngine.ts';
 import type { TouchControls } from '../input/TouchControls.ts';
 import type { InputState } from '../input/InputTypes.ts';
 
@@ -57,6 +57,10 @@ export interface RenderSnapshot {
   simTick: number;
   players: [RenderPlayer, RenderPlayer];
   buttonPressed: Readonly<Record<string, boolean>>;
+  /** Posición de cada caja, en el orden de `level.boxes`. */
+  boxes: ReadonlyArray<{ x: number; y: number }>;
+  leverRight: readonly boolean[];
+  keys: readonly KeyPlace[];
   deaths: number;
   timeS: number;
   pings?: readonly ActivePing[];
@@ -72,7 +76,19 @@ const FIXED_COLORS = {
   p2: '#2563eb',
   doorReady: '#f59e0b',
   doorWin: '#10b981',
+  crate: '#b7793f',
+  crateDark: '#6f4422',
+  crateLight: '#d9a066',
+  steel: '#64748b',
+  steelDark: '#334155',
+  steelLight: '#a8b6c9',
+  key: '#fbbf24',
+  keyDark: '#7c4a03',
 };
+
+/** Rapidez con la que la llave sigue a quien la lleva y con la que gira una palanca (1/s). */
+const FOLLOW_RATE = 14;
+const LEVER_RATE = 26;
 
 /** Parte del nivel que no cambia de un frame a otro, dibujada una sola vez del tamaño del canvas. */
 interface StaticLayer {
@@ -91,6 +107,13 @@ export class Renderer {
   private viewH = 540;
   private backdrop: StaticLayer | null = null;
   private tiles: StaticLayer | null = null;
+  /** Lo que se mueve solo de adorno (llaves que siguen al jugador, palancas que giran). */
+  private follow: { level: LevelDefinition | null; timeS: number; keys: Array<{ x: number; y: number }>; levers: number[] } = {
+    level: null,
+    timeS: 0,
+    keys: [],
+    levers: [],
+  };
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -219,6 +242,7 @@ export class Renderer {
     this.tiles = this.staticLayer(this.tiles, [snap.level, snap.derived], (layer) => {
       prepare(layer);
       this.drawTiles(layer, snap.derived, pal);
+      this.drawPlates(layer, snap.level);
     });
     blit(this.tiles.canvas);
 
@@ -236,9 +260,7 @@ export class Renderer {
       if (ent.kind === 'platform') {
         this.drawMovingPlatform(ctx, b.x, b.y, b.w, b.h, pal);
       } else if (ent.kind === 'spikes') {
-        const ch = spikeCharForDir(ent.dir);
-        for (let i = 0; i < ent.h; i++)
-          for (let k = 0; k < ent.w; k++) this.drawSpikeTile(ctx, b.x + k * TILE_SIZE, b.y + i * TILE_SIZE, ch, pal);
+        this.drawSpikes(ctx, b.x, b.y, spikeCharForDir(ent.dir), pal, ent.w, ent.h);
       } else if (ent.kind === 'crusher') {
         this.drawCrusher(ctx, b.x, b.y, b.w, b.h, pal);
       } else {
@@ -252,12 +274,31 @@ export class Renderer {
       this.drawButton(ctx, btn.col * TILE_SIZE, btn.row * TILE_SIZE, pressed);
     }
 
+    this.updateFollow(snap);
+    (snap.level.levers ?? []).forEach((lever, i) => {
+      this.drawLever(ctx, lever.col * TILE_SIZE, lever.row * TILE_SIZE, this.follow.levers[i]);
+    });
+    (snap.level.boxes ?? []).forEach((box, i) => {
+      const at = snap.boxes[i];
+      if (at) this.drawBox(ctx, at.x, at.y, (box.size ?? 1) * TILE_SIZE, box.size === 2);
+    });
+    (snap.level.keys ?? []).forEach((key, i) => {
+      if (snap.keys[i] === KEY_USED) return;
+      const { col, row, w = 1, h = 1 } = key.lock;
+      this.drawLock(ctx, (col + w / 2) * TILE_SIZE, (row + h / 2) * TILE_SIZE);
+    });
+
     // Jugadores
+    this.drawRope(ctx, snap);
     for (const p of snap.players) {
       if (p.alive) {
         this.drawPlayer(ctx, p, snap.derived.gravityInverted);
       }
     }
+
+    this.follow.keys.forEach((at, i) => {
+      if (snap.keys[i] !== KEY_USED) this.drawKey(ctx, at.x, at.y);
+    });
 
     // Burbujas de ping cooperativo
     if (snap.pings && snap.pings.length > 0) {
@@ -295,10 +336,16 @@ export class Renderer {
   ): StaticLayer {
     if (current && current.key.every((k, i) => k === key[i])) return current;
     const canvas = current?.canvas ?? document.createElement('canvas');
-    canvas.width = this.canvas.width; // Asignar el tamaño también lo borra
-    canvas.height = this.canvas.height;
+    const { width, height } = this.canvas;
+    // Reservar otra vez la memoria justo cuando salta una trampa costaría un frame
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (ctx) draw(ctx);
+    if (ctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      draw(ctx);
+    }
     return { canvas, key };
   }
 
@@ -353,10 +400,181 @@ export class Renderer {
         } else if (ch === 'J') {
           this.drawBounceTile(ctx, x, y, pal);
         } else if (ch === '^' || ch === 'v' || ch === '<' || ch === '>') {
-          this.drawSpikeTile(ctx, x, y, ch, pal);
+          this.drawSpikes(ctx, x, y, ch, pal);
+        } else if (ch === 'R' || ch === 'A') {
+          this.drawColorTile(ctx, x, y, ch === 'R' ? FIXED_COLORS.p1 : FIXED_COLORS.p2);
         }
       }
     }
+  }
+
+  /** Placas del suelo que piden algo a los dos: saltar a la vez (dos flechas) o subirse uno encima (dos cuadros). */
+  private drawPlates(ctx: CanvasRenderingContext2D, level: LevelDefinition): void {
+    for (const { condition: cond } of level.triggers) {
+      if ((cond.type !== 'onJumpCount' && cond.type !== 'onPlayersStacked') || !cond.rect) continue;
+      const { col, row, w = 1, h = 1 } = cond.rect;
+      const cx = (col + w / 2) * TILE_SIZE;
+      const y = (row + h) * TILE_SIZE;
+      ctx.fillStyle = FIXED_COLORS.buttonCap;
+      ctx.fillRect(col * TILE_SIZE + 3, y, w * TILE_SIZE - 6, 5);
+      ctx.fillStyle = FIXED_COLORS.buttonBase;
+      if (cond.type === 'onJumpCount') {
+        for (const dx of [-9, 9]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + dx - 6, y + 20);
+          ctx.lineTo(cx + dx, y + 10);
+          ctx.lineTo(cx + dx + 6, y + 20);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillRect(cx - 5, y + 9, 10, 8);
+        ctx.fillRect(cx - 5, y + 19, 10, 8);
+      }
+    }
+  }
+
+  /** Cuerda que une a los dos jugadores; se tensa y enrojece antes de romperse. */
+  private drawRope(ctx: CanvasRenderingContext2D, snap: RenderSnapshot): void {
+    const rope = snap.level.triggers.find((t) => t.condition.type === 'onPlayerSeparated');
+    if (rope?.condition.type !== 'onPlayerSeparated') return;
+    const [a, b] = snap.players;
+    if (!a.alive || !b.alive) return;
+    const [ax, ay, bx, by] = [a.x + a.w / 2, a.y + a.h * 0.6, b.x + b.w / 2, b.y + b.h * 0.6];
+    const tension = Math.min(1, Math.hypot(ax - bx, ay - by) / (rope.condition.maxDistTiles * TILE_SIZE));
+    ctx.strokeStyle = tension > 0.75 ? '#dc2626' : '#8b5e34';
+    ctx.lineWidth = 4 - tension * 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + (1 - tension) * 34, bx, by);
+    ctx.stroke();
+  }
+
+  /** Barrera de color: translúcida, porque uno de los dos puede atravesarla. */
+  private drawColorTile(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, TILE_SIZE, TILE_SIZE);
+    ctx.clip();
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let d = -TILE_SIZE; d <= TILE_SIZE; d += 15) {
+      ctx.moveTo(x + d, y + TILE_SIZE);
+      ctx.lineTo(x + d + TILE_SIZE, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Los adornos se mueven con el tiempo real de cada frame, no con los ticks de la física. */
+  private updateFollow(snap: RenderSnapshot): void {
+    const f = this.follow;
+    const inverted = snap.derived.gravityInverted;
+    const fresh = f.level !== snap.level;
+    const dt = Math.max(0, Math.min(0.1, snap.timeS - f.timeS));
+    f.level = snap.level;
+    f.timeS = snap.timeS;
+    const targets = (snap.level.keys ?? []).map((key, i) => {
+      const place = snap.keys[i] ?? KEY_HOME;
+      if (place === KEY_HOME || place === KEY_USED) {
+        return { x: (key.col + 0.5) * TILE_SIZE, y: (key.row + 0.5) * TILE_SIZE + Math.sin(snap.timeS * 3) * 3 };
+      }
+      const p = snap.players[place - 1];
+      return { x: p.x + p.w * 0.5 - p.facing * 16, y: inverted ? p.y + p.h + 12 : p.y - 12 };
+    });
+    const levers = (snap.level.levers ?? []).map((_, i) => (snap.leverRight[i] ? 1 : -1));
+    if (fresh) {
+      f.keys = targets;
+      f.levers = levers;
+      return;
+    }
+    const k = 1 - Math.exp(-dt * FOLLOW_RATE);
+    f.keys.forEach((pos, i) => {
+      // Al reiniciar el intento la llave vuelve a su sitio de golpe
+      const back = snap.keys[i] === KEY_HOME;
+      pos.x += (targets[i].x - pos.x) * (back ? 1 : k);
+      pos.y += (targets[i].y - pos.y) * (back ? 1 : k);
+    });
+    const turn = 1 - Math.exp(-dt * LEVER_RATE);
+    levers.forEach((to, i) => (f.levers[i] += (to - f.levers[i]) * turn));
+  }
+
+  /** `size`: lado en px. La grande es de acero y lleva dos asas: hacen falta los dos. */
+  private drawBox(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, big: boolean): void {
+    const w = size - 4;
+    const [base, dark, light] = big
+      ? [FIXED_COLORS.steel, FIXED_COLORS.steelDark, FIXED_COLORS.steelLight]
+      : [FIXED_COLORS.crate, FIXED_COLORS.crateDark, FIXED_COLORS.crateLight];
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, y, w, size);
+    ctx.fillStyle = base;
+    ctx.fillRect(x + 3, y + 3, w - 6, size - 6);
+    ctx.fillStyle = light;
+    ctx.fillRect(x + 3, y + 3, w - 6, 3);
+    ctx.fillStyle = dark;
+    if (big) {
+      for (const dx of [w * 0.3, w * 0.7]) ctx.fillRect(x + dx - 7, y + size * 0.42, 14, 6);
+      for (const [dx, dy] of [[7, 9], [w - 10, 9], [7, size - 11], [w - 10, size - 11]]) ctx.fillRect(x + dx, y + dy, 3, 3);
+    } else {
+      ctx.fillRect(x + 3, y + size / 2 - 1.5, w - 6, 3);
+      ctx.fillRect(x + w / 2 - 1.5, y + 6, 3, size - 9);
+    }
+  }
+
+  /** `lean`: de -1 (izquierda) a 1 (derecha). */
+  private drawLever(ctx: CanvasRenderingContext2D, x: number, y: number, lean: number): void {
+    const cx = x + TILE_SIZE / 2;
+    const base = y + TILE_SIZE - 5;
+    const tipX = cx + Math.sin(lean * 0.75) * 21;
+    const tipY = base - Math.cos(lean * 0.75) * 21;
+    ctx.strokeStyle = FIXED_COLORS.buttonBase;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx, base);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+    ctx.fillStyle = lean > 0 ? FIXED_COLORS.buttonCapPressed : FIXED_COLORS.buttonCap;
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = FIXED_COLORS.buttonBase;
+    ctx.beginPath();
+    ctx.arc(cx, base + 5, 9, Math.PI, 0);
+    ctx.fill();
+  }
+
+  private drawKey(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    ctx.strokeStyle = FIXED_COLORS.keyDark;
+    ctx.fillStyle = FIXED_COLORS.key;
+    for (const outline of [true, false]) {
+      ctx.lineWidth = outline ? 7 : 3.5;
+      ctx.strokeStyle = outline ? FIXED_COLORS.keyDark : FIXED_COLORS.key;
+      ctx.beginPath();
+      ctx.arc(x - 6, y, 4.5, 0, Math.PI * 2);
+      ctx.moveTo(x - 1.5, y);
+      ctx.lineTo(x + 10, y);
+      ctx.moveTo(x + 9, y);
+      ctx.lineTo(x + 9, y + 5);
+      ctx.moveTo(x + 4.5, y);
+      ctx.lineTo(x + 4.5, y + 4);
+      ctx.stroke();
+    }
+  }
+
+  private drawLock(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+    ctx.fillStyle = FIXED_COLORS.keyDark;
+    ctx.fillRect(cx - 11, cy - 11, 22, 22);
+    ctx.fillStyle = FIXED_COLORS.key;
+    ctx.fillRect(cx - 9, cy - 9, 18, 18);
+    ctx.fillStyle = FIXED_COLORS.keyDark;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 2, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(cx - 1.6, cy - 1, 3.2, 7);
   }
 
   private drawWindLines(ctx: CanvasRenderingContext2D, windVx: number, timeS: number): void {
@@ -524,50 +742,45 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawSpikeTile(
+  /** `cols` × `rows` casillas de pinchos en solo dos trazados: una marea entera cuesta lo mismo que uno suelto. */
+  private drawSpikes(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
     dir: TileChar,
-    pal: ThemePalette
+    pal: ThemePalette,
+    cols = 1,
+    rows = 1
   ): void {
-    ctx.save();
-    ctx.fillStyle = pal.spikeDark;
-    const drawTri = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) => {
+    const upright = dir === '^' || dir === 'v';
+    // La base se apoya en el lado contrario al que apuntan
+    const inwards = dir === '^' || dir === '<' ? -1 : 1;
+    const layer = (color: string, inset: number, length: number) => {
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.lineTo(x3, y3);
-      ctx.closePath();
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          for (let k = 0; k < 2; k++) {
+            const side = (upright ? x + c * TILE_SIZE : y + r * TILE_SIZE) + k * TILE_SIZE * 0.5;
+            const base = (upright ? y + r * TILE_SIZE : x + c * TILE_SIZE) + (inwards < 0 ? TILE_SIZE : 0);
+            const points = [
+              [side + inset, base],
+              [side + TILE_SIZE * 0.25, base + inwards * length],
+              [side + TILE_SIZE * 0.5 - inset, base],
+            ];
+            points.forEach(([a, b], i) => {
+              const [px, py] = upright ? [a, b] : [b, a];
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            });
+            ctx.closePath();
+          }
+        }
+      }
       ctx.fill();
     };
-    const half = TILE_SIZE * 0.5;
-    if (dir === '^') {
-      drawTri(x, y + TILE_SIZE, x + half * 0.5, y + 4, x + half, y + TILE_SIZE);
-      drawTri(x + half, y + TILE_SIZE, x + half * 1.5, y + 4, x + TILE_SIZE, y + TILE_SIZE);
-      ctx.fillStyle = pal.spike;
-      drawTri(x + 3, y + TILE_SIZE, x + half * 0.5, y + 10, x + half - 3, y + TILE_SIZE);
-      drawTri(x + half + 3, y + TILE_SIZE, x + half * 1.5, y + 10, x + TILE_SIZE - 3, y + TILE_SIZE);
-    } else if (dir === 'v') {
-      drawTri(x, y, x + half * 0.5, y + TILE_SIZE - 4, x + half, y);
-      drawTri(x + half, y, x + half * 1.5, y + TILE_SIZE - 4, x + TILE_SIZE, y);
-      ctx.fillStyle = pal.spike;
-      drawTri(x + 3, y, x + half * 0.5, y + TILE_SIZE - 10, x + half - 3, y);
-      drawTri(x + half + 3, y, x + half * 1.5, y + TILE_SIZE - 10, x + TILE_SIZE - 3, y);
-    } else if (dir === '<') {
-      drawTri(x + TILE_SIZE, y, x + 4, y + half * 0.5, x + TILE_SIZE, y + half);
-      drawTri(x + TILE_SIZE, y + half, x + 4, y + half * 1.5, x + TILE_SIZE, y + TILE_SIZE);
-      ctx.fillStyle = pal.spike;
-      drawTri(x + TILE_SIZE, y + 3, x + 10, y + half * 0.5, x + TILE_SIZE, y + half - 3);
-      drawTri(x + TILE_SIZE, y + half + 3, x + 10, y + half * 1.5, x + TILE_SIZE, y + TILE_SIZE - 3);
-    } else {
-      drawTri(x, y, x + TILE_SIZE - 4, y + half * 0.5, x, y + half);
-      drawTri(x, y + half, x + TILE_SIZE - 4, y + half * 1.5, x, y + TILE_SIZE);
-      ctx.fillStyle = pal.spike;
-      drawTri(x, y + 3, x + TILE_SIZE - 10, y + half * 0.5, x, y + half - 3);
-      drawTri(x, y + half + 3, x + TILE_SIZE - 10, y + half * 1.5, x, y + TILE_SIZE - 3);
-    }
-    ctx.restore();
+    layer(pal.spikeDark, 0, TILE_SIZE - 4);
+    layer(pal.spike, 3, TILE_SIZE - 10);
   }
 
   private drawButton(ctx: CanvasRenderingContext2D, x: number, y: number, pressed: boolean): void {

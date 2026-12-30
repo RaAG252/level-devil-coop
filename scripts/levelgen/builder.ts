@@ -2,9 +2,12 @@
 import {
   GRID_COLS,
   GRID_ROWS,
+  type BoxDef,
   type ButtonDef,
   type DecoyDef,
+  type KeyDef,
   type LaserDef,
+  type LeverDef,
   type LevelDefinition,
   type MovingEntityDef,
   type TileRect,
@@ -46,7 +49,12 @@ export class Level {
   movers: MovingEntityDef[] = [];
   lasers: LaserDef[] = [];
   decoys: DecoyDef[] = [];
+  boxes: BoxDef[] = [];
+  levers: LeverDef[] = [];
+  keys: KeyDef[] = [];
   plan: PlanStep[] = [];
+  /** Los dos avanzan a la vez: van atados o algo los persigue. */
+  together = false;
   spawns = { p1: { col: 2, row: 13 }, p2: { col: 3, row: 13 } };
   used: string[] = [];
   id: number;
@@ -83,15 +91,11 @@ export class Level {
   /** Copia de seguridad para deshacer un obstáculo que no cabe. */
   mark(): () => void {
     const g = this.grid.map((r) => r.slice());
-    const n = [this.triggers.length, this.buttons.length, this.movers.length, this.lasers.length, this.plan.length, this.decoys.length];
+    const lists = [this.triggers, this.buttons, this.movers, this.lasers, this.plan, this.decoys, this.boxes, this.levers, this.keys];
+    const lengths = lists.map((l) => l.length);
     return () => {
       this.grid = g;
-      this.triggers.length = n[0];
-      this.buttons.length = n[1];
-      this.movers.length = n[2];
-      this.lasers.length = n[3];
-      this.plan.length = n[4];
-      this.decoys.length = n[5];
+      lists.forEach((l, i) => (l.length = lengths[i]));
     };
   }
   goal(col: number, row: number): void {
@@ -109,6 +113,9 @@ export class Level {
       ...(this.movers.length ? { movingEntities: this.movers } : {}),
       ...(this.lasers.length ? { lasers: this.lasers } : {}),
       ...(this.decoys.length ? { decoys: this.decoys } : {}),
+      ...(this.boxes.length ? { boxes: this.boxes } : {}),
+      ...(this.levers.length ? { levers: this.levers } : {}),
+      ...(this.keys.length ? { keys: this.keys } : {}),
       triggers: this.triggers,
     };
   }
@@ -172,7 +179,7 @@ export class Lane {
     h: number,
     action: TriggerAction,
     delay = 0,
-    o: { who?: 'any' | 'both' | 'p1' | 'p2'; once?: boolean } = {}
+    o: { who?: 'any' | 'both' | 'p1' | 'p2' | 'box'; once?: boolean } = {}
   ): number {
     return this.L.trig(
       { type: 'onZoneEnter', rect: this.rect(dx, dy, w, h), who: o.who ?? 'any' },
@@ -288,11 +295,34 @@ export class Lane {
   button(dx: number, dy = 1): string {
     return this.L.button(this.col(dx), this.f - dy);
   }
-  go(who: 0 | 1 | 2, dx: number, w = 1, dy = 1, h = 2): void {
+  /** Caja cuya esquina inferior de entrada queda en (dx, dy). Devuelve su número. */
+  box(dx: number, dy = 1, size: 1 | 2 = 1): number {
+    const r = this.rect(dx, dy, size, 1);
+    const i = this.L.boxes.length;
+    this.L.boxes.push({ id: `c${i + 1}`, col: r.col, row: r.row, ...(size === 2 ? { size } : {}) });
+    return i;
+  }
+  /** Palanca inclinada hacia atrás: quien avanza la empuja hacia delante. */
+  lever(dx: number, dy = 1): { ahead: TriggerCondition; back: TriggerCondition } {
+    const id = `p${this.L.levers.length + 1}`;
+    this.L.levers.push({ id, col: this.col(dx), row: this.f - dy, ...(this.dir < 0 ? { right: true } : {}) });
+    return {
+      ahead: { type: 'onLever', leverId: id, right: this.dir > 0 },
+      back: { type: 'onLever', leverId: id, right: this.dir < 0 },
+    };
+  }
+  /** Llave en (dx, dy) que abre `lock` al llegar a él. */
+  key(dx: number, dy: number, lock: TileRect, action: TriggerAction): { index: number; bit: number } {
+    const index = this.L.keys.length;
+    this.L.keys.push({ id: `k${index + 1}`, col: this.col(dx), row: this.f - dy, lock });
+    return { index, bit: this.L.trig({ type: 'onKeyUsed', keyId: `k${index + 1}` }, action) };
+  }
+  go(who: 0 | 1 | 2, dx: number, w = 1, dy = 1, h = 2, extra: Omit<PlanStep, 'who' | 'col' | 'row' | 'w' | 'h'> = {}): void {
     const r = this.rect(dx, dy, w, h);
-    this.L.plan.push({ who, col: r.col, row: r.row, w, h });
+    this.L.plan.push({ who, col: r.col, row: r.row, w, h, ...extra });
   }
   both(dx: number, w = 1, dy = 1): void {
+    if (this.L.together) return this.go(2, dx, w, dy);
     this.go(0, dx, w, dy);
     this.go(1, dx, w, dy);
   }

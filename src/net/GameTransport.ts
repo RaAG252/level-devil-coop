@@ -109,6 +109,21 @@ function encodePlayer(p: PlayerNetState): string {
   return [num(p.vx), num(p.vy), flags, num(p.coyoteTimer), num(p.jumpBufferTimer)].join(',');
 }
 
+/** Palancas, llaves y cajas; vacío en los niveles que no tienen. */
+function encodeObjects({ boxes, objectBits }: SimNetState): string {
+  if (boxes.length === 0 && objectBits === 0) return '';
+  const position = (v: number) => String(Number(v.toFixed(3)));
+  return [objectBits, ...boxes.flatMap((b) => [position(b.x), position(b.y), num(b.vy)])].join(',');
+}
+
+function parseObjects(text: string | undefined): Pick<SimNetState, 'boxes' | 'objectBits'> {
+  const [objectBits = 0, ...values] = text ? text.split(',').map(Number) : [];
+  const boxes: SimNetState['boxes'] = [];
+  for (let i = 0; i + 2 < values.length; i += 3) boxes.push({ x: values[i], y: values[i + 1], vy: values[i + 2] });
+  const valid = Number.isInteger(objectBits) && values.every(Number.isFinite);
+  return valid ? { boxes, objectBits } : { boxes: [], objectBits: 0 };
+}
+
 export function encodeSnapshot(
   state: SimNetState,
   link: { serial: number; run: number; levelId: number; ackSeq: number; p1Input: InputState }
@@ -139,6 +154,7 @@ export function encodeSnapshot(
       state.jumpTicks.join(','),
       pairs(state.pendingDelays),
       pairs(state.trapTicks),
+      encodeObjects(state),
     ].join('|') + '\n'
   );
 }
@@ -200,6 +216,7 @@ function parseSnapshotDetail(parts: string[], pos: number[], trapBitmask: number
       trapTicks: parsePairs(parts[9]),
       pressedBits: link[8],
       wasPressedBits: link[9],
+      ...parseObjects(parts[10]),
     },
   };
 }

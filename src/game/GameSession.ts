@@ -76,6 +76,8 @@ const HEARTBEAT_MS = 2000;
 const LINK_SILENT_MS = 6500;
 const PLAYED_REPORT_S = 10;
 const PING_DURATION_S = 1.8;
+/** Frames con los que se mide la fluidez: un segundo a 120 Hz. */
+const FRAMES_MEASURED = 120;
 
 export class GameSession {
   private readonly renderer: Renderer;
@@ -107,6 +109,9 @@ export class GameSession {
   private guestAlive = true;
   private guestRenderPlayers: [RenderPlayer, RenderPlayer];
   private guestButtonPressed: Record<string, boolean> = {};
+  private guestBoxes: Array<{ x: number; y: number }> = [];
+  /** Palancas y llaves tal como sonaron por última vez. */
+  private guestObjectBits = 0;
   private legacySnapshots: NetSnapshotSample[] = [];
 
   // Red
@@ -138,7 +143,11 @@ export class GameSession {
     { x: 0, y: 0 },
     { x: 0, y: 0 },
   ];
+  private prevBoxes: Array<{ x: number; y: number }> = [];
   private elapsedS = 0;
+  private frameTimes: number[] = [];
+  private frameCount = 0;
+  private workMs = 0;
   private running = false;
 
   constructor(
@@ -186,13 +195,16 @@ export class GameSession {
       if (!this.running) return;
       const rawDt = (nowMs - this.lastFrameMs) / 1000;
       this.lastFrameMs = nowMs;
+      this.frameTimes[this.frameCount++ % FRAMES_MEASURED] = rawDt;
       const frameDt = Math.max(0, Math.min(0.1, rawDt));
       // Al volver de segundo plano, el silencio era nuestro: dar al otro ocasión de hablar
       if (rawDt > 1) this.lastHeardMs = nowMs;
       this.elapsedS += frameDt;
 
+      const startMs = performance.now();
       this.update(frameDt, nowMs);
       this.render();
+      this.workMs += (performance.now() - startMs - this.workMs) * 0.05;
 
       this.rafId = window.requestAnimationFrame(tick);
     };
@@ -235,6 +247,13 @@ export class GameSession {
   /** Mensaje de despedida que el transporte debe enviar al cerrarse, si hay partida en red. */
   public farewell(): string | undefined {
     return this.transport ? encodeByeEvent() : undefined;
+  }
+
+  /** Fluidez del último segundo: frames por segundo y milisegundos que cuesta preparar cada uno. */
+  public frameInfo(): { fps: number; workMs: number } | null {
+    if (this.frameTimes.length < FRAMES_MEASURED) return null;
+    const total = this.frameTimes.reduce((a, b) => a + b, 0);
+    return { fps: this.frameTimes.length / total, workMs: this.workMs };
   }
 
   /** Estado de la conexión, para enseñarlo en el menú de pausa. `pingMs`: ida y vuelta. */
@@ -580,6 +599,7 @@ export class GameSession {
     this.guestSeenTraps = 0;
     this.legacySnapshots = [];
     this.guestButtonPressed = {};
+    this.guestBoxes = [];
     this.guestRenderPlayers = [this.makeGuestPlayer(0, lvl.spawns.p1), this.makeGuestPlayer(1, lvl.spawns.p2)];
   }
 
@@ -629,6 +649,7 @@ export class GameSession {
       map[btn.id] = this.guestRenderPlayers.some(
         (p) => p.x < bx + TILE_SIZE && p.x + p.w > bx && p.y < by + 14 && p.y + p.h > by
       );
+      if (this.guestRun !== null) map[btn.id] ||= this.predictor.sim.buttonPressed[btn.id];
     }
     this.guestButtonPressed = map;
   }
@@ -689,6 +710,7 @@ export class GameSession {
       this.hostP1Input = p1Input;
       this.prevTick = this.sim.currentTick;
       this.prevPose = this.sim.players.map(({ x, y }) => ({ x, y }));
+      this.prevBoxes = this.sim.boxes.map(({ x, y }) => ({ x, y }));
       const events = this.sim.step(p1Input, p2Input, FIXED_DT);
       this.handleSimEvents(events);
 
@@ -758,6 +780,15 @@ export class GameSession {
       dst.alive = confirmed.state.players[i].alive;
       dst.inGoal = this.isInGoal(dst);
     }
+    this.guestBoxes = sim.boxes.map((_, i) =>
+      this.partnerView.boxAt(i, frameDt, this.predictor.isHandling(i), this.predictor.displayedBox(i, alpha))
+    );
+    const bits = sim.exportNetState().objectBits & 0xffff;
+    if (bits !== this.guestObjectBits && bits !== 0) {
+      this.sfx.playButton(true);
+      this.haptics.light();
+    }
+    this.guestObjectBits = bits;
     this.updateGuestButtons();
   }
 
@@ -777,6 +808,14 @@ export class GameSession {
           break;
         case 'button':
           this.sfx.playButton(ev.pressed);
+          this.haptics.light();
+          break;
+        case 'lever':
+          this.sfx.playButton(ev.right);
+          this.haptics.light();
+          break;
+        case 'key':
+          this.sfx.playButton(true);
           this.haptics.light();
           break;
         case 'trap':
@@ -885,6 +924,9 @@ export class GameSession {
         simTick: this.guestTick,
         players: this.guestRenderPlayers,
         buttonPressed: this.guestButtonPressed,
+        boxes: this.guestBoxes,
+        leverRight: this.predictor.sim.leverRight,
+        keys: this.predictor.sim.keys,
         deaths: this.guestDeaths,
         timeS: this.elapsedS,
         pings: this.activePings,
@@ -907,6 +949,9 @@ export class GameSession {
         { ...p2, ...betweenTicks(this.prevPose[1], p2, alpha) },
       ],
       buttonPressed: this.sim.buttonPressed,
+      boxes: this.sim.boxes.map((box, i) => betweenTicks(this.prevBoxes[i] ?? box, box, alpha)),
+      leverRight: this.sim.leverRight,
+      keys: this.sim.keys,
       deaths: this.sim.deaths,
       timeS: this.elapsedS,
       pings: this.activePings,

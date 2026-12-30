@@ -39,5 +39,10 @@ export function trapSignature(l: LevelDefinition): string {
   });
   const movers = (l.movingEntities ?? []).map((m) => `${m.kind}${Math.abs(m.toCol - m.fromCol)}/${Math.abs(m.toRow - m.fromRow)}`);
   const lasers = (l.lasers ?? []).map((m) => `${m.orientation}${m.length}`);
-  return [...parts, ...movers, ...lasers].join(',');
+  const objects = [
+    ...(l.boxes ?? []).map((b) => `caja${b.size ?? 1}`),
+    ...(l.levers ?? []).map(() => 'palanca'),
+    ...(l.keys ?? []).map(() => 'llave'),
+  ];
+  return [...parts, ...movers, ...lasers, ...objects].join(',');
 }

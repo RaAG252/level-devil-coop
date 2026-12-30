@@ -912,6 +912,7 @@ const ROUTE_NAMES: Record<LinkRoute, string> = {
 };
 
 let linkText = '';
+let frameText = '';
 
 /** Solo cambia su línea: repintar todo el menú cada segundo estorbaría al pulsar los botones. */
 async function refreshLinkInfo(): Promise<void> {
@@ -922,6 +923,10 @@ async function refreshLinkInfo(): Promise<void> {
     : '';
   const line = document.getElementById('link-info');
   if (line) line.textContent = linkText;
+  const frames = session.frameInfo();
+  frameText = frames ? `Pantalla a ${Math.round(frames.fps)} fps · ${frames.workMs.toFixed(1)} ms por imagen` : '';
+  const screen = document.getElementById('frame-info');
+  if (screen) screen.textContent = frameText;
 }
 window.setInterval(() => void refreshLinkInfo(), 1000);
 
@@ -935,6 +940,7 @@ function renderHamburgerModal(): string {
         <h2>Menú de partida</h2>
         <p class="modal-text">${escapeHtml(hudState.levelName)} · Nivel común desbloqueado: <strong>${getEffectiveUnlocked()}</strong></p>
         <p class="modal-text" id="link-info">${escapeHtml(linkText)}</p>
+        <p class="modal-text" id="frame-info">${escapeHtml(frameText)}</p>
         <div class="hamburger-list">
           <button class="btn btn-primary" data-back data-action="close-modal-resume">Reanudar</button>
           <button class="btn btn-levels" data-action="open-levels-from-playing">Niveles</button>

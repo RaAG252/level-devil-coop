@@ -464,6 +464,10 @@ body {
   color: var(--text-muted);
 }
 
+.modal-text:empty {
+  display: none;
+}
+
 /* Menú de tres rayas */
 .hamburger-list {
   display: grid;

@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "generate-levels": "node --experimental-strip-types scripts/generate-levels.ts",
-    "verify": "node --experimental-strip-types scripts/verify-engine.ts && node --experimental-strip-types scripts/verify-net.ts"
+    "verify": "node --experimental-strip-types scripts/verify.ts"
   },
   "dependencies": {
     "@capacitor/core": "^6.2.0",

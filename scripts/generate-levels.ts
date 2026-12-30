@@ -1,5 +1,5 @@
 /**
- * Genera los 200 niveles: `npm run generate-levels` (unos 15 minutos, siempre el mismo resultado).
+ * Genera los 200 niveles: `npm run generate-levels` (unos 3 minutos, siempre el mismo resultado).
  *   1. Tutorial 1–3 hecho a mano (levelgen/tutorial.ts).
  *   2. Varias versiones de cada sala de levelgen/doors.ts, resueltas con la física real; se
  *      descartan las que se pasan corriendo o saltando sin pensar (levelgen/candidate.ts).
@@ -30,7 +30,7 @@ export interface SolutionEntry {
 }
 
 /** Versiones que se buscan de cada sala, y cuántas se prueban como mucho. */
-const WANT = 10;
+const WANT = 4;
 const TRIES = 60;
 
 function runPool(ids: number[], from: (id: number) => number): Promise<Map<number, Candidate[]>> {
@@ -104,7 +104,7 @@ picked.chosen.forEach((c, i) => {
   levels.push({ ...c.def, id, name: `${id}. ${NAMES[i]}` });
   solutions.push({
     id,
-    layout: c.spec.room.layout,
+    layout: `${c.spec.room.layout}${c.spec.room.rope ? '+cuerda' : ''}`,
     parts: c.parts,
     difficulty: round(c.difficulty),
     seconds: round(c.seconds),

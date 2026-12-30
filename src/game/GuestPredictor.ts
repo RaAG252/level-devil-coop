@@ -1,4 +1,5 @@
 import { FIXED_DT, PhysicsSim, type PredictOptions, type SimEvent } from '../engine/PhysicsSim.ts';
+import type { PlayerBox } from '../engine/TriggerEngine.ts';
 import { emptyInput, inputFromBits, inputToBits, type InputState } from '../input/InputTypes.ts';
 import type { LevelDefinition } from '../levels/LevelSchema.ts';
 import type { SnapshotDetail } from '../net/GameTransport.ts';
@@ -13,6 +14,8 @@ const CONTACT_TAU_S = 0.02;
 const STACK_REACH_X = 10;
 const STACK_REACH_Y = 60;
 const STACK_SINK = 8;
+/** Distancia (px) a la que un jugador se considera junto a una caja. */
+const BOX_REACH = 16;
 /** Una corrección mayor es un salto real (intercambio, reaparición), no un error que suavizar. */
 const SNAP_DISTANCE = 110;
 
@@ -25,6 +28,11 @@ const SNAP_DISTANCE = 110;
  * Así el Invitado ve plataformas, sierras y láseres en el mismo tick en que el Host aplicará su
  * input: lo que esquiva en su pantalla, lo esquiva en la partida.
  */
+interface Point {
+  x: number;
+  y: number;
+}
+
 export class GuestPredictor {
   public sim: PhysicsSim;
   private readonly offsets = [
@@ -32,7 +40,9 @@ export class GuestPredictor {
     { x: 0, y: 0 },
   ];
   /** Dónde estaba todo un tick antes: se dibuja entre ese instante y el actual. */
-  private prev = { tick: 0, players: [{ x: 0, y: 0 }, { x: 0, y: 0 }] };
+  private prev: { tick: number; players: Point[]; boxes: Point[] } = { tick: 0, players: [{ x: 0, y: 0 }, { x: 0, y: 0 }], boxes: [] };
+  /** Lo que falta por disimular de la última corrección de cada caja. */
+  private boxOffsets: Point[] = [];
   private latest: SnapshotDetail | null = null;
   private pending = false;
   private run: number | null = null;
@@ -77,7 +87,9 @@ export class GuestPredictor {
     if (newRun) {
       this.sim.loadLevel(level);
       for (const o of this.offsets) o.x = o.y = 0;
+      this.boxOffsets = this.sim.boxes.map(() => ({ x: 0, y: 0 }));
     }
+    const boxesBefore = this.sim.boxes.map(({ x, y }) => ({ x, y }));
     const before = this.sim.players.map((p) => ({ x: p.x, y: p.y, squashX: p.squashX, squashY: p.squashY }));
 
     const acked = snap.ackSeq - (this.nextSeq - this.unacked.length) + 1;
@@ -87,6 +99,7 @@ export class GuestPredictor {
     if (newRun) {
       // Tras reaparecer, el jugador sale del punto de inicio en vez de aparecer ya adelantado
       this.sim.players.forEach((p, i) => Object.assign(before[i], { x: p.x, y: p.y }));
+      this.sim.boxes.forEach(({ x, y }, i) => (boxesBefore[i] = { x, y }));
     }
     this.p1Input = snap.p1Input;
     const p1 = snap.state.players[0];
@@ -100,6 +113,12 @@ export class GuestPredictor {
       const o = this.offsets[i];
       o.x += before[i].x - p.x;
       o.y += before[i].y - p.y;
+      if (Math.hypot(o.x, o.y) > SNAP_DISTANCE) o.x = o.y = 0;
+    });
+    this.sim.boxes.forEach((box, i) => {
+      const o = this.boxOffsets[i];
+      o.x += boxesBefore[i].x - box.x;
+      o.y += boxesBefore[i].y - box.y;
       if (Math.hypot(o.x, o.y) > SNAP_DISTANCE) o.x = o.y = 0;
     });
   }
@@ -121,7 +140,8 @@ export class GuestPredictor {
   }
 
   private rememberPose(): void {
-    this.prev = { tick: this.sim.currentTick, players: this.sim.players.map(({ x, y }) => ({ x, y })) };
+    const pose = ({ x, y }: Point) => ({ x, y });
+    this.prev = { tick: this.sim.currentTick, players: this.sim.players.map(pose), boxes: this.sim.boxes.map(pose) };
   }
 
   /** Inputs que el Host no ha confirmado: se reenvían todos, así una pérdida se repara sola. */
@@ -131,14 +151,20 @@ export class GuestPredictor {
 
   public decay(frameDt: number): void {
     const k = Math.exp(-frameDt / SMOOTH_TAU_S);
-    for (const o of this.offsets) {
+    for (const o of [...this.offsets, ...this.boxOffsets]) {
       o.x *= k;
       o.y *= k;
     }
+    const join = 1 - Math.exp(-frameDt / CONTACT_TAU_S);
+    this.sim.boxes.forEach((box, i) => {
+      // Quien empuja una caja o va subido en ella se corrige junto con ella
+      if (!nextTo(box, this.sim.players[1], 2)) return;
+      this.boxOffsets[i].x += (this.offsets[1].x - this.boxOffsets[i].x) * join;
+      this.boxOffsets[i].y += (this.offsets[1].y - this.boxOffsets[i].y) * join;
+    });
     if (this.isTouching()) {
       // Uno apoyado en el otro: que la corrección los mueva juntos, sin hueco ni solape entre ellos
       const [partner, own] = this.offsets;
-      const join = 1 - Math.exp(-frameDt / CONTACT_TAU_S);
       partner.x += (own.x - partner.x) * join;
       partner.y += (own.y - partner.y) * join;
     }
@@ -149,9 +175,15 @@ export class GuestPredictor {
     return Math.abs(a.x - b.x) < a.w && Math.abs(Math.abs(a.y - b.y) - a.h) < 1;
   }
 
-  /** Un jugador está encima del otro, o puede caerle encima en breve. */
+  /** El jugador propio está junto a esa caja: hay que verla donde la siente, no donde estaba. */
+  public isHandling(box: number): boolean {
+    return nextTo(this.sim.boxes[box], this.sim.players[1], BOX_REACH);
+  }
+
+  /** Un jugador está encima del otro, puede caerle encima en breve o los dos manejan la misma caja. */
   public isStacking(): boolean {
     const [a, b] = this.sim.players;
+    if (this.sim.boxes.some((box, i) => this.isHandling(i) && nextTo(box, a, BOX_REACH))) return true;
     const gapX = Math.abs(a.x - b.x) - a.w;
     const gapY = Math.abs(a.y - b.y) - a.h;
     return gapX < STACK_REACH_X && gapY > -STACK_SINK && gapY < STACK_REACH_Y;
@@ -163,7 +195,18 @@ export class GuestPredictor {
     return { x: p.x + this.offsets[i].x, y: p.y + this.offsets[i].y };
   }
 
+  public displayedBox(i: number, alpha = 1): Point {
+    const { x, y } = this.sim.boxes[i];
+    const p = betweenTicks(this.prev.boxes[i] ?? { x, y }, { x, y }, alpha);
+    const o = this.boxOffsets[i] ?? { x: 0, y: 0 };
+    return { x: p.x + o.x, y: p.y + o.y };
+  }
+
   public displayedTick(alpha: number): number {
     return tickBetween(this.prev.tick, this.sim.currentTick, alpha);
   }
+}
+
+function nextTo(box: PlayerBox, p: PlayerBox, reach: number): boolean {
+  return p.x - reach < box.x + box.w && p.x + p.w + reach > box.x && p.y - reach < box.y + box.h && p.y + p.h + reach > box.y;
 }

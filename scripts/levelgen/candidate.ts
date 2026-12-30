@@ -2,7 +2,7 @@
 import { validateLevelDefinition, type LevelDefinition } from '../../src/levels/LevelSchema.ts';
 import type { ThemeId } from '../../src/levels/Themes.ts';
 import { buildLevel, type RoomSpec } from './layouts.ts';
-import { luckyRate, naiveWins } from './naive.ts';
+import { MAX_LUCKY_RATE, luckyRate, naiveWins } from './naive.ts';
 import { encodeRecording, executionRisk, solve, surpriseDeaths } from './solver.ts';
 
 export interface CandidateSpec {
@@ -50,6 +50,8 @@ export function makeCandidate(spec: CandidateSpec): Candidate | string {
   const surprises = surpriseDeaths(def, built.level.plan);
   if (surprises === null) return 'el aprendiz se atasca';
   if (surprises === 0) return 'no engaña';
+  const lucky = luckyRate(def);
+  if (lucky > MAX_LUCKY_RATE) return 'sale saltando a lo loco';
   const risk = executionRisk(def, a.recording);
   return {
     k: 0,
@@ -61,6 +63,6 @@ export function makeCandidate(spec: CandidateSpec): Candidate | string {
     risk,
     surprises,
     difficulty: risk + surprises,
-    lucky: luckyRate(def),
+    lucky,
   };
 }

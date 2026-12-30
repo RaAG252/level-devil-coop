@@ -4,6 +4,8 @@ Plataformas cooperativo para 2 jugadores inspirado en *Level Devil* (TypeScript 
 
 - **Física determinista 60 Hz** exclusiva del Host (*coyote time* y *jump buffering* de 100 ms, colisión superior para subirse a la cabeza del compañero).
 - **200 niveles 100 % declarativos (dificultad adolescente / *Level Devil*)** en `src/levels/theme1_dungeon.json`–`theme5_inferno.json` (**5 temáticas × 40**). Solo niveles `1–3` tienen subtítulo tutorial; `4–200` son sorpresa pura sin spoilers.
+- **Pensado para dos:** más de la mitad de las salas no se pueden pasar sin el otro: botones que hay que sujetar, puentes de un solo color, cajas, palancas, llaves que se pasan, cuerdas y torres de relevos.
+- **Fluido a 120 Hz:** pide a Android la frecuencia más alta de la pantalla y dibuja entre los pasos de la física. El menú `☰` enseña los fps.
 - **Progreso en 2 teléfonos (`localStorage` + Backup JSON + `E|PRG|`):** al conectar, ambos empiezan en el nivel más retrasado (`Math.min(host, guest)`) y cada nivel completado se guarda localmente en los dos dispositivos.
 - **Pack móvil y red `v1.2.0`:** predicción local en P2 (Invitado), pausa sincronizada (`E|PAU|`), reconexión automática `120 s`, pings cooperativos (`📍`/`⬆`/`⚡`), tamaño táctil ajustable, vibración háptica nativa (`CoopHapticsPlugin.java`), icono adaptativo propio, R8 (`minifyEnabled` + `shrinkResources`) y editor visual PC (`?editor=1`).
 - **Nombre del jugador:** se pide solo en el primer arranque y se cambia en Opciones → Perfil. Es el que ve el compañero al conectar.
@@ -24,7 +26,7 @@ El repositorio público de auto-actualización configurado en `src/config.ts` es
 npm install
 npm run dev
 npm run verify   # Valida niveles (superables, distintos, dificultad creciente), física, protocolo y SemVer
-npm run generate-levels   # Regenera los 200 niveles y sus soluciones (tarda unos 15 minutos)
+npm run generate-levels   # Regenera los 200 niveles y sus soluciones (tarda unos 3 minutos)
 npm run build    # Comprueba TypeScript estricto y genera dist/
 ```
 

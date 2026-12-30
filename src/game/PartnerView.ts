@@ -1,6 +1,7 @@
 import { FIXED_DT, PLAYER_HEIGHT, PLAYER_WIDTH, type PlayerNetState, type SimNetState } from '../engine/PhysicsSim.ts';
 import { getActiveEntityBounds, type LevelDefinition, type MovingEntityDef } from '../levels/LevelSchema.ts';
 import type { SnapshotDetail } from '../net/GameTransport.ts';
+import { betweenTicks } from './FrameBlend.ts';
 
 export interface PartnerPose {
   x: number;
@@ -15,6 +16,7 @@ interface Sample {
   p: PlayerNetState;
   /** Plataforma móvil que lleva al compañero en ese tick. */
   platform: MovingEntityDef | null;
+  boxes: ReadonlyArray<{ x: number; y: number }>;
   /** Trampas que habían saltado entonces, y cuándo: de ellas depende dónde está la plataforma. */
   traps: Pick<SimNetState, 'trapBitmask' | 'trapTicks'>;
 }
@@ -61,6 +63,23 @@ export class PartnerView {
   private near = 0;
   private offset = { x: 0, y: 0 };
   private last: { x: number; y: number } | null = null;
+  private boxes: Array<{ x: number; y: number }> = [];
+  /** 0: la caja se dibuja donde la vio el Host; 1: donde la siente el jugador propio. */
+  private boxNear: number[] = [];
+
+  /**
+   * Dónde dibujar una caja. Si la mueve el compañero, en el mismo instante que a él, o se vería
+   * avanzar sola por delante; si la mueve el jugador propio, donde la predice su física.
+   */
+  public boxAt(i: number, frameDt: number, handling: boolean, predicted: { x: number; y: number }): { x: number; y: number } {
+    const step = frameDt / NEAR_BLEND_S;
+    this.boxNear[i] = Math.max(0, Math.min(1, (this.boxNear[i] ?? 0) + (handling || this.near > 0 ? step : -step)));
+    const w = this.boxNear[i] * this.boxNear[i] * (3 - 2 * this.boxNear[i]);
+    const seen = this.boxes[i] ?? predicted;
+    // Una caja que ha vuelto a su sitio aparece allí, no cruza la sala
+    if (Math.hypot(predicted.x - seen.x, predicted.y - seen.y) > SNAP_DISTANCE) return w > 0.5 ? predicted : seen;
+    return { x: seen.x + (predicted.x - seen.x) * w, y: seen.y + (predicted.y - seen.y) * w };
+  }
 
   public reset(): void {
     this.samples = [];
@@ -78,12 +97,14 @@ export class PartnerView {
       this.offset = { x: 0, y: 0 };
       this.last = null;
       this.near = 0;
+      this.boxes = [];
+      this.boxNear = [];
     }
     const newest = this.samples[this.samples.length - 1];
     if (newest && tick <= newest.tick) return; // Host parado: muerte o victoria
 
     const traps = { trapBitmask, trapTicks };
-    this.samples.push({ tick, p: players[0], platform: findPlatform(level, players[0], tick, traps), traps });
+    this.samples.push({ tick, p: players[0], platform: findPlatform(level, players[0], tick, traps), boxes: snap.state.boxes, traps });
     if (this.samples.length > 60) this.samples.shift();
     if (this.samples.length > 15) this.interval = medianGap(this.samples);
     this.arrivals.push(tick - this.clock);
@@ -141,6 +162,7 @@ export class PartnerView {
       const p = newest.p;
       const ahead = p.alive && !newest.platform ? Math.max(0, Math.min(MAX_EXTRAPOLATE_TICKS, tick - newest.tick)) : 0;
       const at = onPlatform(newest, worldTick);
+      this.boxes = newest.boxes.slice();
       return { ...p, x: at.x + p.vx * FIXED_DT * ahead, y: at.y + (p.grounded ? 0 : p.vy * FIXED_DT * ahead) };
     }
     let i = list.length - 2;
@@ -148,6 +170,7 @@ export class PartnerView {
     const a = list[i];
     const b = list[i + 1];
     const t = Math.max(0, Math.min(1, (tick - a.tick) / (b.tick - a.tick)));
+    this.boxes = a.boxes.map((box, k) => betweenTicks(box, b.boxes[k] ?? box, t));
     const from = onPlatform(a, worldTick);
     const to = onPlatform(b, worldTick);
     // Un intercambio de posiciones es un salto real, no un recorrido

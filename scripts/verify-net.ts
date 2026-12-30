@@ -32,6 +32,8 @@ interface Frame {
   guest: GuestPredictor;
   /** Dónde ve el Invitado a P1. */
   partner: { x: number; y: number } | null;
+  /** Dónde ve cada caja. */
+  boxes: Array<{ x: number; y: number }>;
 }
 
 let seed = 1;
@@ -84,7 +86,8 @@ function play(
     guest.advance(own);
     if (t % net.every === 0) send(toHost, t, encodeInput(own, guest.outgoing()));
     const partner = view.update(FIXED_DT, guest.sim.currentTick, guest.isStacking(), guest.displayed(0));
-    onFrame?.({ host, guest, partner }, t);
+    const boxes = guest.sim.boxes.map((_, i) => view.boxAt(i, FIXED_DT, guest.isHandling(i), guest.displayedBox(i)));
+    onFrame?.({ host, guest, partner, boxes }, t);
   }
   return host;
 }
@@ -169,31 +172,65 @@ const lags = [partnerLag(1), partnerLag(2)];
 assert.ok(lags[0] < lags[1] && lags[0] <= 6, `El compañero se ve con ${lags.join(' y ')} ticks de retraso`);
 console.log(`✓ Retraso del compañero: ${lags[0]} ticks enviando a 60 Hz, ${lags[1]} a 30 Hz (la red tarda 3)`);
 
-// 2d. En una pantalla de 90 Hz la física sigue a 60: lo dibujado debe avanzar lo mismo en cada frame.
-const runner = new PhysicsSim(flat);
-let from = { x: 0, y: 0 };
-let fromTick = 0;
-let acc = 0;
-const drawnX: number[] = [];
-const drawnTicks: number[] = [];
-for (let frame = 0; frame < 120; frame++) {
-  acc += 1 / 90;
-  while (acc >= FIXED_DT) {
-    acc -= FIXED_DT;
-    from = { x: runner.players[1].x, y: runner.players[1].y };
-    fromTick = runner.currentTick;
-    runner.step(emptyInput(), inputFromBits(2), FIXED_DT);
-  }
-  drawnX.push(betweenTicks(from, runner.players[1], acc / FIXED_DT).x);
-  drawnTicks.push(tickBetween(fromTick, runner.currentTick, acc / FIXED_DT));
-}
-const spread = (list: number[]) => {
-  const steps = list.slice(10).map((v, i) => v - list[i + 9]);
+// 2d. En una pantalla de 90 o 120 Hz la física sigue a 60: lo dibujado debe avanzar lo mismo en cada
+// frame, y quien empuja una caja no puede separarse de ella ni meterse dentro.
+const crate: LevelDefinition = { ...flat, boxes: [{ id: 'c1', col: 5, row: 14 }] };
+const spread = (list: number[], skip = 10) => {
+  const steps = list.slice(skip).map((v, i) => v - list[i + skip - 1]);
   return Math.max(...steps) - Math.min(...steps);
 };
-assert.ok(spread(drawnX) < 0.01 && spread(drawnTicks) < 0.001, 'A 90 Hz el movimiento va a tirones');
+for (const hz of [90, 120]) {
+  const runner = new PhysicsSim(crate);
+  let from = { player: { x: 0, y: 0 }, box: { x: 0, y: 0 }, tick: 0 };
+  let acc = 0;
+  const drawnX: number[] = [];
+  const drawnBox: number[] = [];
+  const drawnTicks: number[] = [];
+  for (let frame = 0; frame < hz * 2.5; frame++) {
+    acc += 1 / hz;
+    while (acc >= FIXED_DT) {
+      acc -= FIXED_DT;
+      const [player, box] = [runner.players[1], runner.boxes[0]];
+      from = { player: { x: player.x, y: player.y }, box: { x: box.x, y: box.y }, tick: runner.currentTick };
+      runner.step(emptyInput(), inputFromBits(2), FIXED_DT);
+    }
+    drawnX.push(betweenTicks(from.player, runner.players[1], acc / FIXED_DT).x);
+    drawnBox.push(betweenTicks(from.box, runner.boxes[0], acc / FIXED_DT).x);
+    drawnTicks.push(tickBetween(from.tick, runner.currentTick, acc / FIXED_DT));
+  }
+  const pushing = hz; // Al cabo de 1 s ya va empujando
+  assert.ok(runner.boxes[0].x > 8 * 30, 'La caja no se ha movido');
+  assert.ok(spread(drawnX, pushing) < 0.01 && spread(drawnBox, pushing) < 0.01, `A ${hz} Hz el movimiento va a tirones`);
+  assert.ok(spread(drawnTicks) < 0.001, `A ${hz} Hz las plataformas van a tirones`);
+  const gaps = drawnBox.slice(pushing).map((x, i) => x - drawnX[i + pushing]);
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.01, `A ${hz} Hz la caja se separa de quien la empuja`);
+}
 assert.deepEqual(betweenTicks({ x: 0, y: 0 }, { x: 300, y: 0 }, 0.5), { x: 300, y: 0 }, 'Una reaparición no se desliza');
-console.log('✓ Pantallas de 90 Hz: avance idéntico en todos los frames');
+console.log('✓ Pantallas de 90 y 120 Hz: avance idéntico en todos los frames, también al empujar una caja');
+
+// 2e. Por la red, la caja se ve pegada a quien la empuja: la mueva el Invitado o el Host.
+const pushAndBack = (t: number): InputState => ({ left: t % 200 >= 150, right: t % 200 < 150, jump: false });
+for (const mover of ['el Invitado', 'el Host']) {
+  const own = mover === 'el Invitado';
+  const room: LevelDefinition = own ? crate : { ...crate, spawns: { p1: { col: 2, row: 14 }, p2: { col: 27, row: 14 } } };
+  let last: number | null = null;
+  let step = 0;
+  let overlap = 0;
+  let moved = 0;
+  play(room, { delay: 4, jitter: 2, loss: 0.02, every: 1 }, 500, own ? () => emptyInput() : pushAndBack, own ? pushAndBack : () => emptyInput(), ({ guest, partner, boxes }, tick) => {
+    const who = own ? guest.displayed(1) : partner;
+    if (!who || tick <= 40) return;
+    if (last !== null) {
+      step = Math.max(step, Math.abs(boxes[0].x - last));
+      moved += Math.abs(boxes[0].x - last);
+    }
+    last = boxes[0].x;
+    overlap = Math.max(overlap, Math.min(who.x + 22 - boxes[0].x, boxes[0].x + 26 - who.x));
+  });
+  assert.ok(moved > 200, `La caja que empuja ${mover} no se mueve (${moved.toFixed(0)} px)`);
+  assert.ok(step < 5 && overlap < 3, `Si empuja ${mover}, la caja da saltos de ${step.toFixed(1)} px o se solapa ${overlap.toFixed(1)} px`);
+  console.log(`✓ Caja empujada por ${mover} con 130–200 ms: máximo ${step.toFixed(1)} px por frame, solape ${Math.max(0, overlap).toFixed(1)} px`);
+}
 
 // 3. La cola del Host absorbe un corte sin quedarse con retraso, y no pierde pulsaciones.
 const queue = new InputQueue();
