@@ -6,8 +6,12 @@ export const TILE_SIZE = 30;
 export const WORLD_WIDTH = GRID_COLS * TILE_SIZE; // 960
 export const WORLD_HEIGHT = GRID_ROWS * TILE_SIZE; // 540
 export const MAX_TRIGGERS_PER_LEVEL = 30;
+export const MAX_BOXES = 4;
+export const MAX_LEVERS = 8;
+export const MAX_KEYS = 4;
 
-export type TileChar = '.' | '#' | '^' | 'v' | '<' | '>' | 'B' | 'G' | 'I' | 'J';
+/** `R` y `A` son barreras de color: la roja solo deja pasar a P1 y la azul, a P2. */
+export type TileChar = '.' | '#' | '^' | 'v' | '<' | '>' | 'B' | 'G' | 'I' | 'J' | 'R' | 'A';
 export type SpikeDir = 'up' | 'down' | 'left' | 'right';
 
 export interface TileCoord {
@@ -26,6 +30,34 @@ export interface ButtonDef {
   id: string;
   col: number;
   row: number;
+}
+
+/** Caja que se empuja andando. Pesa sobre los botones, sirve de escalón y tapa huecos. */
+export interface BoxDef {
+  id: string;
+  /** Celda inferior izquierda. */
+  col: number;
+  row: number;
+  /** 2: ocupa 2 × 2 celdas y solo se mueve si la empujan los dos a la vez. */
+  size?: 2;
+}
+
+/** Palanca: se queda inclinada hacia donde iba el último jugador que pasó por ella. */
+export interface LeverDef {
+  id: string;
+  col: number;
+  row: number;
+  /** Empieza inclinada a la derecha. */
+  right?: boolean;
+}
+
+/** Llave: la lleva quien la toca y cambia de manos cada vez que los dos jugadores se tocan. */
+export interface KeyDef {
+  id: string;
+  col: number;
+  row: number;
+  /** Cerradura: la llave se gasta cuando quien la lleva llega a ella. */
+  lock: TileRect;
 }
 
 export interface MovingEntityDef {
@@ -74,7 +106,19 @@ export type TriggerCondition =
   | {
       type: 'onZoneEnter';
       rect: TileRect;
-      who?: 'any' | 'p1' | 'p2' | 'both';
+      /** `box`: la pisa una caja, no un jugador. */
+      who?: 'any' | 'p1' | 'p2' | 'both' | 'box';
+    }
+  | {
+      /** La palanca está inclinada hacia ese lado. */
+      type: 'onLever';
+      leverId: string;
+      right: boolean;
+    }
+  | {
+      /** La llave ha llegado a su cerradura. */
+      type: 'onKeyUsed';
+      keyId: string;
     }
   | {
       type: 'onButtonPress';
@@ -92,11 +136,16 @@ export type TriggerCondition =
       type: 'onJumpCount';
       count: number;
       simultaneousWindowTicks?: number;
+      /** Solo cuentan los saltos con los dos dentro: se dibuja como una placa de salto. */
+      rect?: TileRect;
     }
   | {
       type: 'onPlayersStacked';
+      /** Uno sobre otro dentro de este rectángulo: se dibuja como una placa de tótem. */
+      rect?: TileRect;
     }
   | {
+      /** Se dibuja como una cuerda entre los dos, que se tensa al acercarse al límite. */
       type: 'onPlayerSeparated';
       maxDistTiles: number;
     }
@@ -138,6 +187,10 @@ export type TriggerAction =
     }
   | {
       type: 'swapPlayers';
+    }
+  | {
+      /** Mueren los dos, estén donde estén. */
+      type: 'killBoth';
     }
   | {
       type: 'setWind';
@@ -195,6 +248,9 @@ export interface LevelDefinition {
     p2: TileCoord;
   };
   buttons?: ButtonDef[];
+  boxes?: BoxDef[];
+  levers?: LeverDef[];
+  keys?: KeyDef[];
   movingEntities?: MovingEntityDef[];
   lasers?: LaserDef[];
   decoys?: DecoyDef[];
@@ -314,8 +370,14 @@ export function isSpikeChar(ch: string): boolean {
   return ch === '^' || ch === 'v' || ch === '<' || ch === '>';
 }
 
+/** Macizo para cualquiera. Las barreras de color dependen de quién las toque: `isSolidFor`. */
 export function isSolidChar(ch: string): boolean {
   return ch === '#' || ch === 'I' || ch === 'J';
+}
+
+/** `who`: jugador que choca con el bloque, o null si es una caja, que no atraviesa ninguna barrera. */
+export function isSolidFor(ch: string, who: 0 | 1 | null): boolean {
+  return isSolidChar(ch) || (ch === 'R' && who !== 0) || (ch === 'A' && who !== 1);
 }
 
 export function expandTileRect(rect: TileRect): TileCoord[] {
@@ -351,7 +413,7 @@ export function validateLevelDefinition(level: LevelDefinition): string[] {
   if (level.grid.length !== GRID_ROWS) {
     errors.push(`Nivel ${level.id}: grid tiene ${level.grid.length} filas (esperadas ${GRID_ROWS}).`);
   }
-  const allowed = new Set(['.', '#', '^', 'v', '<', '>', 'B', 'G', 'I', 'J']);
+  const allowed = new Set(['.', '#', '^', 'v', '<', '>', 'B', 'G', 'I', 'J', 'R', 'A']);
   let goalCount = 0;
   for (let r = 0; r < level.grid.length; r++) {
     const row = level.grid[r];
@@ -375,8 +437,21 @@ export function validateLevelDefinition(level: LevelDefinition): string[] {
   ] as const) {
     const row = level.grid[spawn.row];
     const ch = row?.[spawn.col];
-    if (ch === undefined || isSolidChar(ch) || isSpikeChar(ch)) {
+    if (ch === undefined || isSolidFor(ch, label === 'p1' ? 0 : 1) || isSpikeChar(ch)) {
       errors.push(`Nivel ${level.id}: spawn ${label} en (${spawn.col},${spawn.row}) está bloqueado o en pincho.`);
+    }
+  }
+  if ((level.boxes?.length ?? 0) > MAX_BOXES || (level.levers?.length ?? 0) > MAX_LEVERS || (level.keys?.length ?? 0) > MAX_KEYS) {
+    errors.push(`Nivel ${level.id}: demasiadas cajas, palancas o llaves para el estado que viaja por la red.`);
+  }
+  const objects = [
+    ...(level.boxes ?? []).flatMap((b) => expandTileRect({ col: b.col, row: b.row - (b.size ?? 1) + 1, w: b.size ?? 1, h: b.size ?? 1 })),
+    ...(level.levers ?? []),
+    ...(level.keys ?? []),
+  ];
+  for (const o of objects) {
+    if (isSolidFor(level.grid[o.row]?.[o.col] ?? '#', null)) {
+      errors.push(`Nivel ${level.id}: hay un objeto dentro de un bloque en (${o.col},${o.row}).`);
     }
   }
   if (level.triggers.length > MAX_TRIGGERS_PER_LEVEL) {
@@ -396,6 +471,13 @@ export function validateLevelDefinition(level: LevelDefinition): string[] {
     }
   }
   for (const tr of level.triggers) {
+    const cond = tr.condition;
+    if (cond.type === 'onLever' && !level.levers?.some((l) => l.id === cond.leverId)) {
+      errors.push(`Nivel ${level.id}: trigger '${tr.id}' referencia palanca inexistente '${cond.leverId}'.`);
+    }
+    if (cond.type === 'onKeyUsed' && !level.keys?.some((k) => k.id === cond.keyId)) {
+      errors.push(`Nivel ${level.id}: trigger '${tr.id}' referencia llave inexistente '${cond.keyId}'.`);
+    }
     if (tr.condition.type === 'onButtonPress' || tr.condition.type === 'onButtonRelease') {
       if (!buttonIds.has(tr.condition.buttonId)) {
         errors.push(`Nivel ${level.id}: trigger '${tr.id}' referencia botón inexistente '${tr.condition.buttonId}'.`);

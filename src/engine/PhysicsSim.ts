@@ -7,14 +7,22 @@ import {
   getLaserPhase,
   getActiveEntityBounds,
   getLethalBox,
-  isSolidChar,
+  isSolidFor,
   isSpikeChar,
   type LevelDefinition,
   type MovingEntityBounds,
   type TileChar,
 } from '../levels/LevelSchema.ts';
 import type { InputState } from '../input/InputTypes.ts';
-import { deriveLevelState, evaluateTriggers, type DerivedLevelState, type PlayerBox } from './TriggerEngine.ts';
+import {
+  KEY_HOME,
+  KEY_USED,
+  deriveLevelState,
+  evaluateTriggers,
+  type DerivedLevelState,
+  type KeyPlace,
+  type PlayerBox,
+} from './TriggerEngine.ts';
 
 export const FIXED_DT = 1 / 60;
 export const PLAYER_WIDTH = 22;
@@ -27,6 +35,15 @@ export const BOUNCE_VELOCITY = -650;
 export const COYOTE_TIME_S = 0.1;
 export const JUMP_BUFFER_S = 0.1;
 export const RESPAWN_DELAY_S = 0.3;
+/** Velocidad a la que avanza una caja: con uno empujando, con los dos, y la grande (siempre con los dos). */
+export const PUSH_SPEED = 110;
+export const PUSH_SPEED_PAIR = 140;
+export const PUSH_SPEED_BIG = 100;
+/** Algo más estrecha que su celda, para que caiga en un hueco de una columna. */
+const BOX_SIDE_GAP = 2;
+/** Separación (px) a la que dos jugadores empiezan a tocarse, y a la que dejan de hacerlo. */
+const TOUCH_GAP = 1;
+const UNTOUCH_GAP = 10;
 
 export type GamePhase = 'playing' | 'respawning' | 'won';
 
@@ -54,6 +71,8 @@ export type SimEvent =
   | { type: 'jump'; playerId: 0 | 1 }
   | { type: 'button'; buttonId: string; pressed: boolean }
   | { type: 'trap'; trapBitmask: number }
+  | { type: 'lever'; right: boolean }
+  | { type: 'key'; place: KeyPlace }
   | { type: 'death'; playerId: 0 | 1; x: number; y: number; deaths: number }
   | { type: 'respawn' }
   | { type: 'goalEnter'; playerId: 0 | 1 }
@@ -74,6 +93,15 @@ export interface PlayerNetState {
   alive: boolean;
 }
 
+export interface BoxState {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vy: number;
+  big: boolean;
+}
+
 /** Todo lo que el Invitado necesita para continuar la simulación del Host desde un tick. */
 export interface SimNetState {
   tick: number;
@@ -89,6 +117,10 @@ export interface SimNetState {
   /** Un bit por botón, en el orden de `level.buttons`. */
   pressedBits: number;
   wasPressedBits: number;
+  /** En el orden de `level.boxes`. */
+  boxes: Array<{ x: number; y: number; vy: number }>;
+  /** Palancas (bits 0–7), dónde está cada llave (dos bits cada una, 8–15) y si los jugadores se tocan (16). */
+  objectBits: number;
 }
 
 export interface PredictOptions {
@@ -98,6 +130,10 @@ export interface PredictOptions {
    * compañero nunca dispara una trampa que el Host no ha disparado.
    */
   confirmedP1: PlayerBox | null;
+}
+
+function overlaps(a: PlayerBox, b: PlayerBox): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
 export class PhysicsSim {
@@ -111,7 +147,13 @@ export class PhysicsSim {
   public buttonWasPressed: Record<string, boolean> = {};
   public currentTick = 0;
   public trapTicks: Record<number, number> = {};
+  public boxes: BoxState[] = [];
+  /** Palancas inclinadas a la derecha. */
+  public leverRight: boolean[] = [];
+  public keys: KeyPlace[] = [];
 
+  /** Los jugadores se están tocando: la llave solo cambia de manos al empezar a hacerlo. */
+  private touching = false;
   private respawnTimer = 0;
   private jumpCount = 0;
   private jumpTicks: number[] = [];
@@ -125,6 +167,7 @@ export class PhysicsSim {
       this.createPlayer(1, level.spawns.p2.col, level.spawns.p2.row),
     ];
     this.resetButtons();
+    this.resetObjects();
   }
 
   public loadLevel(level: LevelDefinition, resetDeaths = false): void {
@@ -146,6 +189,7 @@ export class PhysicsSim {
     this.trapTicks = {};
     this.currentTick = 0;
     this.resetButtons();
+    this.resetObjects();
     this.players = [
       this.createPlayer(0, this.level.spawns.p1.col, this.level.spawns.p1.row),
       this.createPlayer(1, this.level.spawns.p2.col, this.level.spawns.p2.row),
@@ -177,7 +221,16 @@ export class PhysicsSim {
       trapTicks: this.trapTicks,
       pressedBits,
       wasPressedBits,
+      boxes: this.boxes,
+      objectBits: this.objectBits,
     };
+  }
+
+  private get objectBits(): number {
+    let bits = this.touching ? 1 << 16 : 0;
+    this.leverRight.forEach((right, i) => (bits |= right ? 1 << i : 0));
+    this.keys.forEach((place, i) => (bits |= place << (8 + i * 2)));
+    return bits;
   }
 
   public importNetState(st: SimNetState): void {
@@ -196,6 +249,13 @@ export class PhysicsSim {
       this.buttonPressed[btn.id] = (st.pressedBits & (1 << i)) !== 0;
       this.buttonWasPressed[btn.id] = (st.wasPressedBits & (1 << i)) !== 0;
     });
+    this.boxes.forEach((box, i) => {
+      const src = st.boxes[i];
+      if (src) [box.x, box.y, box.vy] = [src.x, src.y, src.vy];
+    });
+    this.leverRight = this.leverRight.map((_, i) => (st.objectBits & (1 << i)) !== 0);
+    this.keys = this.keys.map((_, i) => ((st.objectBits >> (8 + i * 2)) & 3) as KeyPlace);
+    this.touching = (st.objectBits & (1 << 16)) !== 0;
     for (let i = 0; i < 2; i++) {
       const src = st.players[i];
       const p = this.players[i];
@@ -220,6 +280,26 @@ export class PhysicsSim {
       this.buttonPressed[btn.id] = false;
       this.buttonWasPressed[btn.id] = false;
     }
+  }
+
+  private resetObjects(): void {
+    this.boxes = (this.level.boxes ?? []).map((_, i) => this.createBox(i));
+    this.leverRight = (this.level.levers ?? []).map((l) => l.right ?? false);
+    this.keys = (this.level.keys ?? []).map(() => KEY_HOME);
+    this.touching = false;
+  }
+
+  private createBox(i: number): BoxState {
+    const def = this.level.boxes![i];
+    const side = (def.size ?? 1) * TILE_SIZE;
+    return {
+      x: def.col * TILE_SIZE + BOX_SIDE_GAP,
+      y: (def.row + 1) * TILE_SIZE - side,
+      w: side - BOX_SIDE_GAP * 2,
+      h: side,
+      vy: 0,
+      big: def.size === 2,
+    };
   }
 
   private createPlayer(id: 0 | 1, col: number, row: number): PlayerState {
@@ -356,6 +436,9 @@ export class PhysicsSim {
       }
     }
 
+    // 2b. Empujar y dejar caer las cajas, llevándose a quien vaya encima
+    if (this.boxes.length > 0) this.moveBoxes(dt, gDir, movingPlatforms);
+
     // 3. Mover y colisionar contra el escenario
     for (let i = 0; i < 2; i++) {
       const p = this.players[i];
@@ -467,7 +550,7 @@ export class PhysicsSim {
       const by = btn.row * TILE_SIZE + TILE_SIZE - 14;
       const bw = TILE_SIZE;
       const bh = 14;
-      const pressedNow = [triggerP1, this.players[1]].some(
+      const pressedNow = [triggerP1, this.players[1], ...this.boxes].some(
         (p) => p.x < bx + bw && p.x + p.w > bx && p.y < by + bh && p.y + p.h > by
       );
       if (pressedNow !== this.buttonPressed[btn.id]) {
@@ -479,6 +562,9 @@ export class PhysicsSim {
       }
     }
 
+    this.updateLevers(events, predict !== undefined);
+    this.updateKeys(events, predict !== undefined);
+
     const prevMask = this.trapBitmask;
     const nextMask = evaluateTriggers({
       level: this.level,
@@ -486,10 +572,14 @@ export class PhysicsSim {
       players: [triggerP1, this.players[1]],
       buttonPressed: this.buttonPressed,
       buttonWasPressed: this.buttonWasPressed,
+      boxes: this.boxes,
+      leverRight: this.leverRight,
+      keys: this.keys,
       playersStacked: anyStacked,
       jumpCount: this.jumpCount,
       jumpTicks: this.jumpTicks,
       currentTick: this.currentTick,
+      predicting: predict !== undefined,
       pendingDelays: this.pendingDelays,
     });
 
@@ -528,6 +618,7 @@ export class PhysicsSim {
     for (let i = predict ? 1 : 0; i < 2; i++) {
       const p = this.players[i];
       if (
+        this.derived.deadly ||
         p.y > WORLD_HEIGHT + 24 ||
         p.y + p.h < -24 ||
         this.touchesSpike(p) ||
@@ -570,7 +661,136 @@ export class PhysicsSim {
     return events;
   }
 
-  private isStandingOn(rider: PlayerState, carrier: PlayerState, gDir: 1 | -1): boolean {
+  /** Hacia dónde y a qué velocidad va una caja: hay que estar en el suelo, pegado a ella y andando. */
+  private pushSpeed(box: BoxState): number {
+    let push = 0;
+    let pushers = 0;
+    for (const p of this.players) {
+      if (!p.grounded || p.vx === 0 || p.y + p.h <= box.y + 4 || p.y >= box.y + box.h - 4) continue;
+      const gap = p.vx > 0 ? box.x - (p.x + p.w) : p.x - (box.x + box.w);
+      if (Math.abs(gap) > 1.5) continue;
+      push += Math.sign(p.vx);
+      pushers++;
+    }
+    if (push === 0 || (box.big && pushers < 2)) return 0;
+    return Math.sign(push) * (box.big ? PUSH_SPEED_BIG : pushers === 2 ? PUSH_SPEED_PAIR : PUSH_SPEED);
+  }
+
+  private moveBoxes(dt: number, gDir: 1 | -1, platforms: Array<{ prev: MovingEntityBounds; curr: MovingEntityBounds }>): void {
+    // Todo se decide con las posiciones del tick anterior: da igual en qué orden estén las cajas
+    const speeds = this.boxes.map((box) => this.pushSpeed(box));
+    const riders = this.boxes.map((box) => this.players.filter((p) => this.isStandingOn(p, box, gDir)));
+    this.boxes.forEach((box, k) => {
+      const fromX = box.x;
+      if (speeds[k] !== 0) this.moveBoxX(box, speeds[k] * dt);
+
+      const fromY = box.y;
+      box.vy = Math.max(-MAX_FALL_SPEED, Math.min(MAX_FALL_SPEED, box.vy + GRAVITY * gDir * dt));
+      box.y += box.vy * dt;
+      const floor = this.boxFloor(box, fromY, gDir, platforms);
+      if (floor) {
+        box.y = gDir === 1 ? floor.y - box.h : floor.y;
+        box.vy = 0;
+        if (floor.dx !== 0) this.moveBoxX(box, floor.dx);
+      }
+      const dx = box.x - fromX;
+      if (dx !== 0) for (const p of riders[k]) this.moveAndCollideX(p, dx);
+      if (box.y > WORLD_HEIGHT + 24 || box.y + box.h < -24) Object.assign(box, this.createBox(k));
+    });
+  }
+
+  private moveBoxX(box: BoxState, dx: number): void {
+    const from = box.x;
+    box.x += dx;
+    const col = Math.floor((dx > 0 ? box.x + box.w : box.x) / TILE_SIZE);
+    const topRow = Math.floor((box.y + 0.5) / TILE_SIZE);
+    const botRow = Math.floor((box.y + box.h - 0.5) / TILE_SIZE);
+    for (let r = topRow; r <= botRow; r++) {
+      if (this.isSolid(col, r, null)) box.x = dx > 0 ? col * TILE_SIZE - box.w : (col + 1) * TILE_SIZE;
+    }
+    // Ni otra caja ni un jugador que esté al otro lado se dejan arrastrar
+    for (const o of [...this.boxes, ...this.players]) {
+      if (o === box || o.y + 2 >= box.y + box.h || o.y + o.h <= box.y + 2) continue;
+      if (dx > 0 && o.x >= from + box.w - 1) box.x = Math.min(box.x, o.x - box.w);
+      if (dx < 0 && o.x + o.w <= from + 1) box.x = Math.max(box.x, o.x + o.w);
+    }
+    if ((box.x - from) * dx < 0) box.x = from;
+  }
+
+  /** Lo que detiene la caída de una caja: suelo, plataforma, otra caja o la cabeza de un jugador. */
+  private boxFloor(
+    box: BoxState,
+    fromY: number,
+    gDir: 1 | -1,
+    platforms: Array<{ prev: MovingEntityBounds; curr: MovingEntityBounds }>
+  ): { y: number; dx: number } | null {
+    const down = gDir === 1;
+    const edge = down ? box.y + box.h : box.y;
+    const fromEdge = down ? fromY + box.h : fromY;
+    const row = Math.floor(edge / TILE_SIZE);
+    const lastCol = Math.floor((box.x + box.w - 0.5) / TILE_SIZE);
+    for (let c = Math.floor((box.x + 0.5) / TILE_SIZE); c <= lastCol; c++) {
+      if (this.isSolid(c, row, null)) return { y: (down ? row : row + 1) * TILE_SIZE, dx: 0 };
+    }
+    const lands = (b: { x: number; y: number; w: number; h: number }, before: number, reach: number): boolean => {
+      if (Math.min(box.x + box.w, b.x + b.w) - Math.max(box.x, b.x) <= 2) return false;
+      const y = down ? b.y : b.y + b.h;
+      return (fromEdge - before) * gDir <= reach && (edge - y) * gDir >= 0;
+    };
+    for (const { prev, curr } of platforms) {
+      if (lands(curr, down ? prev.y : prev.y + prev.h, 8)) return { y: down ? curr.y : curr.y + curr.h, dx: curr.x - prev.x };
+    }
+    for (const o of [...this.boxes, ...this.players]) {
+      const y = down ? o.y : o.y + o.h;
+      if (o !== box && lands(o, y, 6)) return { y, dx: 0 };
+    }
+    return null;
+  }
+
+  /** En el Invitado, lo que haga P1 con palancas y llaves llega en los snapshots del Host. */
+  private updateLevers(events: SimEvent[], guest: boolean): void {
+    (this.level.levers ?? []).forEach((lever, i) => {
+      const box = { x: lever.col * TILE_SIZE + 10, y: lever.row * TILE_SIZE + 6, w: 10, h: 24 };
+      for (const p of guest ? [this.players[1]] : this.players) {
+        const right = p.vx > 0;
+        if (Math.abs(p.vx) < 20 || this.leverRight[i] === right || !overlaps(p, box)) continue;
+        this.leverRight[i] = right;
+        events.push({ type: 'lever', right });
+      }
+    });
+  }
+
+  private updateKeys(events: SimEvent[], guest: boolean): void {
+    const defs = this.level.keys;
+    if (!defs || defs.length === 0) return;
+    const give = (i: number, place: KeyPlace) => {
+      this.keys[i] = place;
+      events.push({ type: 'key', place });
+    };
+    if (!guest) {
+      const [a, b] = this.players;
+      const gap = Math.max(a.x - b.x - b.w, b.x - a.x - a.w, a.y - b.y - b.h, b.y - a.y - a.h);
+      const touching = gap <= (this.touching ? UNTOUCH_GAP : TOUCH_GAP);
+      if (touching && !this.touching) {
+        this.keys.forEach((place, i) => {
+          if (place !== KEY_HOME && place !== KEY_USED) give(i, (3 - place) as KeyPlace);
+        });
+      }
+      this.touching = touching;
+    }
+    defs.forEach((def, i) => {
+      for (const p of guest ? [this.players[1]] : this.players) {
+        const mine = (p.id + 1) as KeyPlace;
+        const { col, row, w = 1, h = 1 } = def.lock;
+        const spot = { x: def.col * TILE_SIZE + 5, y: def.row * TILE_SIZE + 3, w: 20, h: 27 };
+        const lock = { x: col * TILE_SIZE - 4, y: row * TILE_SIZE - 4, w: w * TILE_SIZE + 8, h: h * TILE_SIZE + 8 };
+        if (this.keys[i] === KEY_HOME && overlaps(p, spot)) give(i, mine);
+        if (this.keys[i] === mine && overlaps(p, lock)) give(i, KEY_USED);
+      }
+    });
+  }
+
+  private isStandingOn(rider: PlayerState, carrier: PlayerBox, gDir: 1 | -1): boolean {
     const overlapX = Math.min(rider.x + rider.w, carrier.x + carrier.w) - Math.max(rider.x, carrier.x);
     if (overlapX <= 4) return false;
     if (gDir === 1) {
@@ -585,13 +805,14 @@ export class PhysicsSim {
     return this.derived.tiles[row][col];
   }
 
-  private isSolid(col: number, row: number): boolean {
+  private isSolid(col: number, row: number, who: 0 | 1 | null): boolean {
     if (col < 0 || col >= GRID_COLS) return true;
     if (row < 0 || row >= GRID_ROWS) return false; // Permitir caída o salida superior mortal
-    return isSolidChar(this.derived.tiles[row][col]);
+    return isSolidFor(this.derived.tiles[row][col], who);
   }
 
   private moveAndCollideX(p: PlayerState, dx: number): void {
+    const from = p.x;
     p.x += dx;
     if (dx === 0) return;
     const topRow = Math.floor((p.y + 0.5) / TILE_SIZE);
@@ -600,7 +821,7 @@ export class PhysicsSim {
     if (dx > 0) {
       const rightCol = Math.floor((p.x + p.w) / TILE_SIZE);
       for (let r = topRow; r <= botRow; r++) {
-        if (this.isSolid(rightCol, r)) {
+        if (this.isSolid(rightCol, r, p.id)) {
           p.x = rightCol * TILE_SIZE - p.w;
           p.vx = 0;
           break;
@@ -609,17 +830,26 @@ export class PhysicsSim {
     } else {
       const leftCol = Math.floor(p.x / TILE_SIZE);
       for (let r = topRow; r <= botRow; r++) {
-        if (this.isSolid(leftCol, r)) {
+        if (this.isSolid(leftCol, r, p.id)) {
           p.x = (leftCol + 1) * TILE_SIZE;
           p.vx = 0;
           break;
         }
       }
     }
+
+    for (const box of this.boxes) {
+      if (p.y + p.h <= box.y + 3 || p.y >= box.y + box.h - 3 || p.x + p.w <= box.x || p.x >= box.x + box.w) continue;
+      // Quien ya estaba dentro (un traslado, por ejemplo) puede salir
+      if (dx > 0 ? from + p.w > box.x + 1 : from < box.x + box.w - 1) continue;
+      p.x = dx > 0 ? box.x - p.w : box.x + box.w;
+      p.vx = 0;
+    }
   }
 
   private moveAndCollideY(p: PlayerState, dy: number, gDir: 1 | -1): boolean {
     let bounced = false;
+    const from = p.y;
     p.y += dy;
     const leftCol = Math.floor((p.x + 0.5) / TILE_SIZE);
     const rightCol = Math.floor((p.x + p.w - 0.5) / TILE_SIZE);
@@ -628,7 +858,7 @@ export class PhysicsSim {
       const botRow = Math.floor((p.y + p.h) / TILE_SIZE);
       for (let c = leftCol; c <= rightCol; c++) {
         const ch = this.getTileAt(c, botRow);
-        if (isSolidChar(ch)) {
+        if (isSolidFor(ch, p.id)) {
           p.y = botRow * TILE_SIZE - p.h;
           if (gDir === 1) {
             p.vy = 0;
@@ -645,7 +875,7 @@ export class PhysicsSim {
       const topRow = Math.floor(p.y / TILE_SIZE);
       for (let c = leftCol; c <= rightCol; c++) {
         const ch = this.getTileAt(c, topRow);
-        if (isSolidChar(ch)) {
+        if (isSolidFor(ch, p.id)) {
           p.y = (topRow + 1) * TILE_SIZE;
           if (gDir === -1) {
             p.vy = 0;
@@ -658,6 +888,17 @@ export class PhysicsSim {
           break;
         }
       }
+    }
+
+    for (const box of this.boxes) {
+      if (Math.min(p.x + p.w, box.x + box.w) - Math.max(p.x, box.x) <= 1) continue;
+      const onTop = dy >= 0 && from + p.h <= box.y + 6 && p.y + p.h >= box.y;
+      const below = dy < 0 && from >= box.y + box.h - 6 && p.y <= box.y + box.h;
+      if (!onTop && !below) continue;
+      p.y = onTop ? box.y - p.h : box.y + box.h;
+      p.vy = 0;
+      bounced = false;
+      if (onTop === (gDir === 1)) p.grounded = true;
     }
     return bounced;
   }

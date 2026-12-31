@@ -9,6 +9,8 @@ export interface Obstacle {
   key: string;
   /** Filas de aire necesarias. */
   head?: number;
+  /** Filas macizas necesarias bajo el suelo. */
+  deep?: number;
   coop?: boolean;
   /** Construye el obstáculo y devuelve su ancho. Si añade su propio plan, devuelve plan: true. */
   build: (s: Lane) => number | { w: number; plan: true };

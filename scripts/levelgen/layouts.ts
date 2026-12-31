@@ -4,10 +4,12 @@ import type { ThemeId } from '../../src/levels/Themes.ts';
 import { Lane, Level, Rng } from './builder.ts';
 import { GAGS } from './gags.ts';
 import { OBSTACLES, type Obstacle } from './obstacles.ts';
+import { escape, freight, guide, halves, livingBridge, openRoom, relayTower } from './rooms.ts';
+import { TEAMWORK } from './teamwork.ts';
 
 type Part = Omit<Obstacle, 'themes'>;
 /** Todo lo que puede nombrarse en la lista de salas de `doors.ts`. */
-export const PARTS = new Map<string, Part>([...OBSTACLES, ...GAGS].map((o) => [o.key, o]));
+export const PARTS = new Map<string, Part>([...OBSTACLES, ...GAGS, ...TEAMWORK].map((o) => [o.key, o]));
 
 export type LayoutKey =
   | 'llano'
@@ -24,7 +26,21 @@ export type LayoutKey =
   | 'caminos-separados'
   | 'saltos'
   | 'saltos-ida-y-vuelta'
-  | 'torre';
+  | 'torre'
+  | 'dos-mitades'
+  | 'torre-de-relevos'
+  | 'sala-abierta'
+  | 'puente-vivo'
+  | 'guia'
+  | 'montacargas'
+  | 'huida-arriba'
+  | 'huida-abajo';
+
+/** Recorridos en los que cada uno sale de un sitio: sus papeles no se pueden cambiar. */
+export const APART: ReadonlySet<string> = new Set<LayoutKey>(['caminos-separados', 'puente-vivo', 'guia', 'montacargas']);
+
+/** Salas en las que uno solo no puede llegar a la puerta, lleven los engaños que lleven. */
+export const COOP_LAYOUTS: ReadonlySet<string> = new Set<LayoutKey>([...(APART as Set<LayoutKey>), 'dos-mitades', 'torre-de-relevos']);
 
 export interface BuiltLevel {
   level: Level;
@@ -42,7 +58,7 @@ interface Pad {
   w: number;
 }
 
-class Ctx {
+export class Ctx {
   L: Level;
   /** Engaños que faltan por colocar, en el orden en que se encuentran. */
   queue: string[];
@@ -58,6 +74,8 @@ class Ctx {
   ended = false;
   /** Hay que repetir el recorrido entero. */
   again = false;
+  /** Las proporciones que han tocado no sirven. */
+  failed = false;
   constructor(L: Level, queue: string[], lanes: number, endingKind: string, tight: number) {
     this.L = L;
     this.queue = queue.slice();
@@ -113,7 +131,8 @@ class Ctx {
         raw.fill(0, 1, width, lane.head, '.');
         raw.fill(0, 1, width, lift, '#');
       }
-      if ((ob.head ?? 3) > ln.head) {
+      if ((ob.head ?? 3) > ln.head || (ob.deep ?? 1) > ln.deep) {
+        undo();
         fails++;
         continue;
       }
@@ -262,6 +281,19 @@ class Ctx {
     landing();
   }
 
+  /** Tramo final de una sala, desde `x` hasta la columna `len`: lo que quede de la lista y la puerta. */
+  finish(s: Lane, x: number, len: number, fill = true): void {
+    const room = ROOM_FOR_ENDING[this.endingKind] ?? 4;
+    if (len - x < room) {
+      this.failed = true;
+      return;
+    }
+    this.lanesLeft = 1;
+    const r = fill ? this.fillLane(s, x, len - room) : { end: s, x, pads: [] };
+    this.ending(r.end, r.x, len - r.x, r.pads);
+    if (!this.ended) this.failed = true;
+  }
+
   /** Final del nivel en las últimas `n` columnas del tramo; `pads` permite huidas largas. */
   ending(s: Lane, x: number, n: number, pads: Pad[]): void {
     const { L } = this;
@@ -396,6 +428,9 @@ const ORDERS: Partial<Record<LayoutKey, number[]>> = {
   'rodeo-alto': [2, 0, 1],
   'rodeo-bajo': [1, 2, 0],
 };
+
+/** Plantas que se recorren de punta a punta. */
+export const CORRIDORS: ReadonlySet<string> = new Set(Object.keys(ORDERS));
 
 const UP_W = 5;
 const DOWN_W = 3;
@@ -667,6 +702,8 @@ function ledges(ctx: Ctx, d0: 1 | -1, mode: 'saltos' | 'saltos-ida-y-vuelta' | '
       let g = rng.chance(0.3 + t * 0.5) ? rng.pick(gimmicks) : 'nada';
       if (L.triggers.length > MAX_TRIGGERS - 4) g = 'nada';
       if (prevFragile && (g === 'fragil' || g === 'barca')) g = 'nada';
+      if (g === 'pincho') w = Math.max(w, 3);
+      if (x + gap + w > W - (falls ? 9 : 4)) break;
       prevFragile = false;
       if (g === 'barca') {
         if (x + 9 > W - (falls ? 9 : 4)) break;
@@ -682,7 +719,8 @@ function ledges(ctx: Ctx, d0: 1 | -1, mode: 'saltos' | 'saltos-ida-y-vuelta' | '
         prevFragile = true;
         ctx.parts.push('salto-fragil');
       } else {
-        if (g === 'pincho') s.zone(at, 1, w, 2, { type: 'spawnSpikes', dir: 'up', tiles: [s.rect(at + w - 1, 1)] }, s.lerp(14, 5));
+        // Sale justo antes de saltar al siguiente
+        if (g === 'pincho') s.zone(at + w - 2, 1, 1, 2, { type: 'spawnSpikes', dir: 'up', tiles: [s.rect(at + w - 1, 1)] }, s.lerp(7, 2));
         if (g === 'sierra') s.mover('saw', [x + gap / 2 - 0.5, -1], [x + gap / 2 - 0.5, 3], 1, 1, s.lerp(180, 120), rng.int(0, 80));
         if (g === 'laser') s.laser('v', x + Math.floor(gap / 2), -2, 7, 55, s.lerp(100, 65), rng.int(0, 70));
         if (g === 'muelle' && w >= 3) s.fill(at + 1, 0, 1, 1, 'J');
@@ -691,7 +729,7 @@ function ledges(ctx: Ctx, d0: 1 | -1, mode: 'saltos' | 'saltos-ida-y-vuelta' | '
           s.zone(at, 1, 1, 3, g === 'viento' ? { type: 'setWind', vx: s.lerp(25, 55) * (rng.chance(0.5) ? 1 : -1) } : { type: 'invertControls', active: true });
         }
         if (g !== 'nada') ctx.parts.push(`salto-${g}`);
-        if (g === 'pincho') s.both(at, w - 1);
+        if (g === 'pincho') s.both(at, w - 2);
         else s.both(at, w);
       }
       x = at + w;
@@ -712,10 +750,20 @@ function ledges(ctx: Ctx, d0: 1 | -1, mode: 'saltos' | 'saltos-ida-y-vuelta' | '
   }
 }
 
-const LANES: Partial<Record<LayoutKey, number>> = { recado: 2, 'recado-y-subida': 3, 'caminos-separados': 1 };
+const LANES: Partial<Record<LayoutKey, number>> = {
+  recado: 2,
+  'recado-y-subida': 3,
+  'caminos-separados': 1,
+  'dos-mitades': 5,
+  'sala-abierta': 3,
+  guia: 4,
+  montacargas: 3,
+};
 
 export interface RoomSpec {
   layout: LayoutKey;
+  /** Van atados: si se separan demasiado, mueren los dos. */
+  rope?: boolean;
   gags: string[];
   ending: string;
 }
@@ -732,6 +780,10 @@ export function buildLevel(id: number, themeId: ThemeId, seed: number, t: number
 function tryBuild(id: number, themeId: ThemeId, seed: number, t: number, room: RoomSpec, tight: number): BuiltLevel | null {
   const rng = new Rng(seed);
   const L = new Level(id, themeId, rng, t);
+  if (room.rope) {
+    L.together = true;
+    L.trig({ type: 'onPlayerSeparated', maxDistTiles: Math.round(9 - 3 * t) }, { type: 'killBoth' });
+  }
   const order = ORDERS[room.layout];
   const ctx = new Ctx(L, room.gags, order?.length ?? LANES[room.layout] ?? 1, room.ending, tight);
   const d: 1 | -1 = rng.chance(0.5) ? 1 : -1;
@@ -739,9 +791,16 @@ function tryBuild(id: number, themeId: ThemeId, seed: number, t: number, room: R
   else if (room.layout === 'recado') errand(ctx, d, false);
   else if (room.layout === 'recado-y-subida') errand(ctx, d, true);
   else if (room.layout === 'caminos-separados') split(ctx, d);
+  else if (room.layout === 'dos-mitades') halves(ctx, d);
+  else if (room.layout === 'torre-de-relevos') relayTower(ctx);
+  else if (room.layout === 'sala-abierta') openRoom(ctx, d);
+  else if (room.layout === 'puente-vivo') livingBridge(ctx, d);
+  else if (room.layout === 'guia') guide(ctx, d);
+  else if (room.layout === 'montacargas') freight(ctx, d);
+  else if (room.layout === 'huida-arriba' || room.layout === 'huida-abajo') escape(ctx, d, room.layout === 'huida-abajo');
   else ledges(ctx, d, room.layout as 'saltos' | 'saltos-ida-y-vuelta' | 'torre');
-  if (ctx.queue.length > 0) return null;
+  if (ctx.queue.length > 0 || ctx.failed || L.triggers.length > MAX_TRIGGERS + 1) return null;
   if ((order || room.layout.startsWith('recado')) && !ctx.ended) return null;
   if (ctx.again) L.plan.push(...L.plan.slice(0, -1));
-  return { level: L, layout: room.layout, symmetric: room.layout !== 'caminos-separados', parts: ctx.parts };
+  return { level: L, layout: room.layout, symmetric: !APART.has(room.layout), parts: ctx.parts };
 }

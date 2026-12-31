@@ -63,6 +63,10 @@ export function setWifiLowLatency(enabled: boolean): void {
 /** `BandwidthInfo.Quality.HIGH` de Google: el enlace ya va por Wi-Fi y no por Bluetooth. */
 const QUALITY_HIGH = 3;
 
+/** Al recuperar una partida: tiempo para encontrar al anfitrión y para que responda. */
+const REJOIN_FIND_MS = 20_000;
+const REJOIN_ANSWER_MS = 12_000;
+
 /** Conexión nativa a la que se le está dejando mandar su despedida. Solo puede haber una. */
 let farewellTimer: number | null = null;
 
@@ -84,6 +88,7 @@ export class NearbyTransport implements GameTransport {
   private handles: PluginListenerHandle[] = [];
   private listenersReady = false;
   private closed = false;
+  private rejoinTimer: number | null = null;
 
   public onMessage(handler: (line: string) => void): void {
     this.messageHandler = handler;
@@ -121,6 +126,7 @@ export class NearbyTransport implements GameTransport {
         }
       }),
       await CoopNearby.addListener('connected', ({ endpointName }) => {
+        this.clearRejoinTimer();
         this.framer.reset();
         setWifiLowLatency(true);
         this.stateHandler?.('connected', endpointName || 'Jugador cercano');
@@ -139,6 +145,7 @@ export class NearbyTransport implements GameTransport {
         this.quality = quality;
       }),
       await CoopNearby.addListener('error', ({ message }) => {
+        this.clearRejoinTimer();
         this.stateHandler?.('error', message || 'Error de Google Nearby Connections.');
       })
     );
@@ -215,6 +222,36 @@ export class NearbyTransport implements GameTransport {
     }
   }
 
+  /**
+   * El Invitado recupera su partida: busca al mismo anfitrión y entra sin preguntar. Nearby puede no
+   * encontrar a nadie o no contestar nunca; entonces se da el intento por fallido para empezar otro.
+   */
+  public async rejoin(hostName: string, guestName: string): Promise<void> {
+    let requested = false;
+    this.onEndpointsChange((endpoints) => {
+      const host = endpoints.find((e) => e.endpointName === hostName) ?? endpoints[0];
+      if (!host || requested) return;
+      requested = true;
+      this.startRejoinTimer(REJOIN_ANSWER_MS);
+      void this.connectTo(host.endpointId, guestName);
+    });
+    this.startRejoinTimer(REJOIN_FIND_MS);
+    await this.discover();
+  }
+
+  private startRejoinTimer(timeoutMs: number): void {
+    this.clearRejoinTimer();
+    this.rejoinTimer = window.setTimeout(() => {
+      this.rejoinTimer = null;
+      this.stateHandler?.('error', 'El anfitrión cercano no responde.');
+    }, timeoutMs);
+  }
+
+  private clearRejoinTimer(): void {
+    if (this.rejoinTimer !== null) window.clearTimeout(this.rejoinTimer);
+    this.rejoinTimer = null;
+  }
+
   public send(message: string): void {
     if (!isNearbyNativeAvailable()) return;
     void CoopNearby.send({ data: message }).catch(() => {});
@@ -238,6 +275,7 @@ export class NearbyTransport implements GameTransport {
   /** Definitivo: para volver a conectar se crea otro transporte. */
   public disconnect(farewell?: string): void {
     this.closed = true;
+    this.clearRejoinTimer();
     this.endpoints.clear();
     this.emitEndpoints();
     this.framer.reset();

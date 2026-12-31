@@ -18,6 +18,13 @@ export interface PlayerBox {
   h: number;
 }
 
+/** Sin coger, en manos de P1, en manos de P2 o gastada en su cerradura. */
+export const KEY_HOME = 0;
+export const KEY_P1 = 1;
+export const KEY_P2 = 2;
+export const KEY_USED = 3;
+export type KeyPlace = 0 | 1 | 2 | 3;
+
 export interface DerivedLevelState {
   tiles: TileChar[][];
   fakeFloors: boolean[][];
@@ -31,6 +38,8 @@ export interface DerivedLevelState {
   airJump: boolean;
   /** Los jugadores saltan solos cada vez que tocan suelo. */
   autoJump: boolean;
+  /** Los dos mueren en este mismo tick. */
+  deadly: boolean;
 }
 
 export interface TriggerEvalContext {
@@ -39,10 +48,17 @@ export interface TriggerEvalContext {
   players: readonly [PlayerBox, PlayerBox];
   buttonPressed: Readonly<Record<string, boolean>>;
   buttonWasPressed: Readonly<Record<string, boolean>>;
+  boxes: readonly PlayerBox[];
+  /** Palancas inclinadas a la derecha, en el orden de `level.levers`. */
+  leverRight: readonly boolean[];
+  /** Dónde está cada llave, en el orden de `level.keys`. */
+  keys: readonly KeyPlace[];
   playersStacked: boolean;
   jumpCount: number;
   jumpTicks: readonly number[];
   currentTick: number;
+  /** En el Invitado: la posición de P1 es antigua, así que la distancia entre los dos no es de fiar. */
+  predicting?: boolean;
   /** Mapa mutable (en el Host) de contadores pendientes para reglas con delayTicks. */
   pendingDelays?: Record<number, number>;
 }
@@ -67,6 +83,7 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
   let controlsInverted = false;
   let gravityInverted = false;
   let windVx = 0;
+  let deadly = false;
   const rules = { jumpScale: 1, speedScale: 1, airJump: false, autoJump: false };
   const paint = (rects: TileRect[] | undefined, ch: TileChar): void => {
     for (const pt of expandTileRectList(rects ?? [])) {
@@ -118,6 +135,9 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
       case 'setWind':
         windVx = action.vx;
         break;
+      case 'killBoth':
+        deadly = true;
+        break;
       case 'swapPlayers':
       case 'sendTo':
         // Efecto instantáneo gestionado en PhysicsSim cuando el bit pasa 0 -> 1.
@@ -125,7 +145,7 @@ export function deriveLevelState(level: LevelDefinition, trapBitmask: number): D
     }
   }
 
-  return { tiles, fakeFloors, goal, controlsInverted, gravityInverted, windVx, ...rules };
+  return { tiles, fakeFloors, goal, controlsInverted, gravityInverted, windVx, deadly, ...rules };
 }
 
 function expandTileRectList(rects: TileRect[]): TileCoord[] {
@@ -142,6 +162,10 @@ function boxOverlapsTileRect(box: PlayerBox, rect: Parameters<typeof expandTileR
   const w = (rect.w ?? 1) * TILE_SIZE;
   const h = (rect.h ?? 1) * TILE_SIZE;
   return box.x < x + w && box.x + box.w > x && box.y < y + h && box.y + box.h > y;
+}
+
+function bothInside(p1: PlayerBox, p2: PlayerBox, rect: TileRect | undefined): boolean {
+  return !rect || (boxOverlapsTileRect(p1, rect) && boxOverlapsTileRect(p2, rect));
 }
 
 export function evaluateTriggers(ctx: TriggerEvalContext): number {
@@ -176,7 +200,18 @@ export function evaluateTriggers(ctx: TriggerEvalContext): number {
         if (who === 'p1') matched = p1In;
         else if (who === 'p2') matched = p2In;
         else if (who === 'both') matched = p1In && p2In;
+        else if (who === 'box') matched = ctx.boxes.some((b) => boxOverlapsTileRect(b, cond.rect));
         else matched = p1In || p2In;
+        break;
+      }
+      case 'onLever': {
+        const k = (ctx.level.levers ?? []).findIndex((l) => l.id === cond.leverId);
+        matched = ctx.leverRight[k] === cond.right;
+        break;
+      }
+      case 'onKeyUsed': {
+        const k = (ctx.level.keys ?? []).findIndex((key) => key.id === cond.keyId);
+        matched = ctx.keys[k] === KEY_USED;
         break;
       }
       case 'onButtonPress': {
@@ -207,14 +242,14 @@ export function evaluateTriggers(ctx: TriggerEvalContext): number {
             if (ctx.jumpTicks[j] >= minTick) recent++;
             else break;
           }
-          matched = recent >= cond.count;
+          matched = recent >= cond.count && bothInside(p1, p2, cond.rect);
         } else {
           matched = ctx.jumpCount >= cond.count;
         }
         break;
       }
       case 'onPlayersStacked': {
-        matched = ctx.playersStacked;
+        matched = ctx.playersStacked && bothInside(p1, p2, cond.rect);
         break;
       }
       case 'onTimer': {
@@ -223,7 +258,7 @@ export function evaluateTriggers(ctx: TriggerEvalContext): number {
       }
       case 'onPlayerSeparated': {
         const distPx = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-        matched = distPx >= cond.maxDistTiles * TILE_SIZE;
+        matched = !ctx.predicting && distPx >= cond.maxDistTiles * TILE_SIZE;
         break;
       }
     }

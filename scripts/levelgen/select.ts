@@ -24,7 +24,7 @@ export function roomSpec(id: number, k: number): CandidateSpec {
 export function targetDifficulty(id: number): number {
   const inTheme = ((id - 1) % PER_THEME) / (PER_THEME - 1);
   const inDoor = ((id - 1) % 5) / 4 - 0.5;
-  return 2.5 + 6.5 * (id / 200) + inDoor - (id > PER_THEME ? Math.max(0, 1 - inTheme * 4) : 0);
+  return 2.9 + 4.4 * (id / 200) + inDoor - (id > PER_THEME ? Math.max(0, 1 - inTheme * 4) : 0);
 }
 
 /** Demasiado parecidos para salir los dos en el juego. */

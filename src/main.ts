@@ -111,6 +111,7 @@ let hudState = {
   won: false,
   hasNextLevel: true,
   remotePaused: false,
+  waitingLink: false,
   customLevel: false,
 };
 
@@ -159,6 +160,8 @@ const session = new GameSession(renderer, keyboard, touch, sfx, haptics, {
       } else if (session.getLevelId() > commonLevel) {
         session.selectLevel(commonLevel);
       }
+      // Cambiar de nivel reanuda la partida, y aquí no lo ha pedido el jugador
+      if (activeModal?.type === 'hamburger') session.setPaused(true);
     }
     renderUI();
   },
@@ -249,7 +252,18 @@ function enterNetGame(transport: GameTransport, meta: NetMeta, greeting: string)
   } else {
     session.startGuest(transport, me);
   }
+  // La conexión puede volver con la app en segundo plano: el otro no debe jugar contra nadie
+  if (document.hidden) pauseInBackground();
   showToast(resuming ? '¡Compañero reconectado!' : greeting);
+}
+
+function pauseInBackground(): void {
+  if (activeModal || session.getMode() === 'menu') return;
+  // Con el nivel ganado no pasa nada hasta que alguien sigue, y al Invitado le hace seguir el Anfitrión
+  if (hudState.won && hudState.mode !== 'guest') return;
+  session.setPaused(true);
+  activeModal = { type: 'hamburger' };
+  renderUI();
 }
 
 function startReconnectWindow(detail: string): void {
@@ -274,27 +288,20 @@ function attemptReconnect(): void {
       else if (state === 'disconnected') startReconnectWindow(detail || 'Se perdió la conexión.');
     });
     if (meta.role === 'host') pt.host(meta.room);
-    else pt.join(meta.room.code);
+    else pt.join(meta.room.code, true);
     return;
   }
 
   nearbyTransport?.disconnect();
   const nt = new NearbyTransport();
   nearbyTransport = nt;
-  let requested = false;
-  nt.onEndpointsChange((eps) => {
-    const match = eps.find((e) => e.endpointName === meta.hostName) ?? eps[0];
-    if (meta.role !== 'guest' || !match || requested) return;
-    requested = true;
-    void nt.connectTo(match.endpointId, progress.getActiveP1().name);
-  });
   nt.onStateChange((state, detail) => {
     if (state === 'connected') enterNetGame(nt, meta, '');
     else if (state === 'error') reconnector.attemptFailed();
     else if (state === 'disconnected') startReconnectWindow(detail || 'Se perdió la conexión cercana.');
   });
   if (meta.role === 'host') void nt.host(meta.hostName);
-  else void nt.discover();
+  else void nt.rejoin(meta.hostName, progress.getActiveP1().name);
 }
 
 function openOnlineHost(): void {
@@ -878,6 +885,7 @@ function renderHud(): string {
       </div>
     </div>
     ${hudState.remotePaused && !activeModal ? `<div class="remote-pause-pill">⏸ Compañero en pausa</div>` : ''}
+    ${hudState.waitingLink && !hudState.won && !activeModal ? `<div class="remote-pause-pill">Esperando señal del otro móvil…</div>` : ''}
     ${
       hudState.won
         ? `
@@ -912,6 +920,7 @@ const ROUTE_NAMES: Record<LinkRoute, string> = {
 };
 
 let linkText = '';
+let frameText = '';
 
 /** Solo cambia su línea: repintar todo el menú cada segundo estorbaría al pulsar los botones. */
 async function refreshLinkInfo(): Promise<void> {
@@ -922,6 +931,10 @@ async function refreshLinkInfo(): Promise<void> {
     : '';
   const line = document.getElementById('link-info');
   if (line) line.textContent = linkText;
+  const frames = session.frameInfo();
+  frameText = frames ? `Pantalla a ${Math.round(frames.fps)} fps · ${frames.workMs.toFixed(1)} ms por imagen` : '';
+  const screen = document.getElementById('frame-info');
+  if (screen) screen.textContent = frameText;
 }
 window.setInterval(() => void refreshLinkInfo(), 1000);
 
@@ -935,6 +948,7 @@ function renderHamburgerModal(): string {
         <h2>Menú de partida</h2>
         <p class="modal-text">${escapeHtml(hudState.levelName)} · Nivel común desbloqueado: <strong>${getEffectiveUnlocked()}</strong></p>
         <p class="modal-text" id="link-info">${escapeHtml(linkText)}</p>
+        <p class="modal-text" id="frame-info">${escapeHtml(frameText)}</p>
         <div class="hamburger-list">
           <button class="btn btn-primary" data-back data-action="close-modal-resume">Reanudar</button>
           <button class="btn btn-levels" data-action="open-levels-from-playing">Niveles</button>
@@ -1771,10 +1785,7 @@ document.addEventListener('visibilitychange', () => {
   touch.releaseAll();
   if (session.getMode() === 'menu') return;
   session.reportPlayed();
-  if (activeModal || hudState.won) return;
-  session.setPaused(true);
-  activeModal = { type: 'hamburger' };
-  renderUI();
+  pauseInBackground();
 });
 window.addEventListener('resize', handleResize);
 handleResize();

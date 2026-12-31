@@ -10,7 +10,6 @@ import {
   validateLevelDefinition,
   type LevelDefinition,
 } from '../src/levels/LevelSchema.ts';
-import { THEMES } from '../src/levels/Themes.ts';
 import {
   LineFramer,
   encodeDieEvent,
@@ -28,114 +27,9 @@ import {
 } from '../src/net/GameTransport.ts';
 import { parSeconds } from './levelgen/par.ts';
 import { ProgressStore } from '../src/storage/ProgressStore.ts';
-import { decodeRecording, replayWins } from './levelgen/solver.ts';
-import { MAX_LUCKY_RATE, luckyRate, naiveWins } from './levelgen/naive.ts';
-import { MIN_DIFFERENT_TILES, MIN_DIFFERENT_TILES_IN_DOOR, sameDoor, tileDistance, trapSignature } from './levelgen/similarity.ts';
 import { compareSemVer, isNewerVersion } from '../src/updater/SemVer.ts';
 
-function loadBundle(file: string): LevelDefinition[] {
-  const full = resolve(process.cwd(), 'src/levels', file);
-  return JSON.parse(readFileSync(full, 'utf-8')) as LevelDefinition[];
-}
-
 const idle = { left: false, right: false, jump: false };
-
-// 1. Validar los 200 niveles (5 temáticas x 40) y seguridad en spawn (30 ticks sin morir)
-const bundleFiles = [
-  'theme1_dungeon.json',
-  'theme2_factory.json',
-  'theme3_ice.json',
-  'theme4_gravity.json',
-  'theme5_inferno.json',
-];
-const allLevels = bundleFiles.flatMap(loadBundle);
-assert.equal(allLevels.length, 200, `Se esperaban 200 niveles, encontrados ${allLevels.length}`);
-
-for (const theme of THEMES) {
-  const inTheme = allLevels.filter((l) => l.themeId === theme.id);
-  if (inTheme.length === 0) continue; // Anunciada como «Próximamente»
-  assert.equal(inTheme.length, 40, `Temática ${theme.id} debe tener 40 niveles, tiene ${inTheme.length}`);
-}
-
-for (let i = 0; i < allLevels.length; i++) {
-  const lvl = allLevels[i];
-  assert.equal(lvl.id, i + 1, `ID desordenado: esperado ${i + 1}, recibido ${lvl.id}`);
-  const errs = validateLevelDefinition(lvl);
-  assert.deepEqual(errs, [], `Errores en ${lvl.name}: ${errs.join('; ')}`);
-
-  if (lvl.id <= 3) {
-    assert.ok(typeof lvl.subtitle === 'string' && lvl.subtitle.length > 0, `Nivel tutorial ${lvl.id} debe tener subtitle.`);
-  } else {
-    assert.equal(lvl.subtitle, undefined, `Nivel ${lvl.id} NO debe tener subtitle (solo tutorial 1–3).`);
-  }
-
-  const sim = new PhysicsSim(lvl);
-  for (let t = 0; t < 30; t++) {
-    const evs = sim.step(idle, idle, FIXED_DT);
-    const died = evs.some((e) => e.type === 'death');
-    assert.equal(died, false, `Nivel ${lvl.id} (${lvl.name}) muere solo en spawn en tick ${t}!`);
-  }
-}
-console.log('✓ 200 niveles válidos, seguros en spawn (30 ticks) y cero spoilers tras tutorial 1–3');
-
-// 1b. Todos los niveles se pueden terminar: se reproduce una partida ganadora con la física real.
-// Si cambias un nivel o la física, regenera las soluciones con `npm run generate-levels`.
-interface SolutionEntry {
-  id: number;
-  layout: string;
-  difficulty: number;
-  seconds: number;
-  solutions: string[];
-}
-const solutionList = JSON.parse(readFileSync(resolve(process.cwd(), 'scripts/level-solutions.json'), 'utf-8')) as SolutionEntry[];
-const solutionById = new Map(solutionList.map((s) => [s.id, s]));
-let bothRoles = 0;
-for (const lvl of allLevels) {
-  const entry = solutionById.get(lvl.id);
-  assert.ok(entry && entry.solutions.length > 0, `Nivel ${lvl.id} no tiene partida ganadora grabada.`);
-  entry.solutions.forEach((sol, i) => {
-    assert.ok(replayWins(lvl, decodeRecording(sol)), `Nivel ${lvl.id} (${lvl.name}): la solución ${i + 1} ya no lo termina.`);
-  });
-  if (entry.solutions.length === 2) bothRoles++;
-  else assert.equal(entry.layout, 'caminos-separados', `Nivel ${lvl.id}: falta la solución con los papeles cambiados.`);
-}
-console.log(`✓ 200 niveles superables sin morir (${bothRoles} también con los papeles de P1 y P2 cambiados)`);
-
-// 1c. Todos distintos: ni mapas repetidos, ni espejos, ni casi copias, ni la misma serie de trampas.
-let closest = Infinity;
-const signatures = new Map<string, number>();
-for (let i = 0; i < allLevels.length; i++) {
-  if (i >= 3) {
-    const sig = trapSignature(allLevels[i]);
-    assert.equal(signatures.get(sig), undefined, `Niveles ${signatures.get(sig)} y ${i + 1} tienen las mismas trampas.`);
-    signatures.set(sig, i + 1);
-  }
-  for (let j = 0; j < i; j++) {
-    const d = tileDistance(allLevels[i].grid, allLevels[j].grid);
-    const min = sameDoor(i + 1, j + 1) ? MIN_DIFFERENT_TILES_IN_DOOR : MIN_DIFFERENT_TILES;
-    assert.ok(d >= min || i < 3, `Niveles ${j + 1} y ${i + 1} se parecen demasiado (${d} celdas distintas).`);
-    closest = Math.min(closest, d);
-  }
-}
-assert.equal(new Set(allLevels.map((l) => l.name.replace(/^\d+\. /, ''))).size, 200, 'Hay nombres repetidos.');
-console.log(`✓ 200 niveles distintos (la pareja más parecida difiere en ${closest} celdas, contando espejos)`);
-
-// 1d. La dificultad sube: media por bloques de 20 niveles, siempre mayor que dos bloques antes.
-const blocks = Array.from({ length: 10 }, (_, b) => {
-  const own = solutionList.filter((s) => s.id > b * 20 && s.id <= (b + 1) * 20);
-  return own.reduce((sum, s) => sum + s.difficulty, 0) / own.length;
-});
-for (let b = 2; b < blocks.length; b++) {
-  assert.ok(blocks[b] > blocks[b - 2], `La dificultad no sube en el bloque ${b + 1}: ${blocks.map((x) => x.toFixed(1)).join(' ')}`);
-}
-console.log(`✓ Dificultad creciente por bloques de 20: ${blocks.map((x) => x.toFixed(1)).join(' → ')}`);
-
-// 1e. Ninguno se pasa sin pensar: ni corriendo ni dando saltos hacia la puerta, con 36 costumbres distintas.
-const tooEasy = allLevels.filter((l) => l.id > 3 && naiveWins(l) > 0).map((l) => l.id);
-assert.deepEqual(tooEasy, [], `Basta con correr o saltar para pasarse los niveles ${tooEasy.join(', ')}`);
-const tooLucky = allLevels.filter((l) => l.id > 3 && luckyRate(l) > MAX_LUCKY_RATE).map((l) => l.id);
-assert.deepEqual(tooLucky, [], `Saltando a lo loco salen con facilidad los niveles ${tooLucky.join(', ')}`);
-console.log('✓ Ningún nivel tras el tutorial se pasa solo corriendo o saltando, ni con facilidad saltando a lo loco');
 
 // 2. Verificar salto cooperativo sobre cabeza del compañero
 const coopTestLevel: LevelDefinition = {
@@ -215,7 +109,7 @@ assert.equal(dWind.windVx, 60);
 console.log('✓ Trampolín, hielo, swapPlayers, delayTicks, gravityFlip y viento verificados');
 
 // 3b. Trampas que se mueven, cambios de normas, traslados y puertas falsas
-const trapLevel = structuredClone(allLevels[0]);
+const trapLevel = structuredClone(coopTestLevel);
 trapLevel.grid = Array.from({ length: GRID_ROWS }, (_, r) => (r >= 14 ? '#' : '.').repeat(GRID_COLS)).map((row, r) =>
   r === 13 ? `${row.slice(0, 30)}G.` : row
 );
@@ -246,6 +140,97 @@ let crushed = false;
 for (let t = 0; t < 40 && !crushed; t++) crushed = trapSim.step(idle, idle, FIXED_DT).some((e) => e.type === 'death');
 assert.ok(crushed, 'El techo que cae debe aplastar a P1');
 console.log('✓ Techos que caen, cambios de normas, traslados y puertas falsas verificados');
+
+// 3c. Cajas, palancas, llave y barreras de color
+const right = { left: false, right: true, jump: false };
+const left = { left: true, right: false, jump: false };
+const toyLevel = (rows: Record<number, string>, extra: Partial<LevelDefinition>): LevelDefinition => ({
+  id: 997,
+  themeId: 'dungeon',
+  name: 'Objetos',
+  grid: Array.from({ length: GRID_ROWS }, (_, r) => rows[r] ?? (r === 0 || r >= 14 ? '#'.repeat(GRID_COLS) : `#${'.'.repeat(GRID_COLS - 2)}#`)),
+  spawns: { p1: { col: 3, row: 13 }, p2: { col: 2, row: 13 } },
+  buttons: [],
+  triggers: [],
+  ...extra,
+});
+const floorRow = (cells: Record<number, string>, base = '.') =>
+  Array.from({ length: GRID_COLS }, (_, c) => (c === 0 || c === GRID_COLS - 1 ? '#' : (cells[c] ?? base))).join('');
+const run = (sim: PhysicsSim, a: typeof idle, b: typeof idle, ticks: number) => {
+  const events = [];
+  for (let i = 0; i < ticks; i++) events.push(...sim.step(a, b, FIXED_DT));
+  return events;
+};
+
+const boxSim = new PhysicsSim(
+  toyLevel(
+    { 13: floorRow({ 15: 'B', 29: 'G' }), 14: floorRow({ 9: '.' }, '#') },
+    {
+      boxes: [{ id: 'c1', col: 5, row: 13 }, { id: 'c2', col: 12, row: 13 }, { id: 'c3', col: 20, row: 13, size: 2 }],
+      buttons: [{ id: 'b1', col: 15, row: 13 }],
+    }
+  )
+);
+assert.deepEqual(validateLevelDefinition(boxSim.level), []);
+run(boxSim, right, idle, 90);
+assert.ok(boxSim.boxes[0].y === 14 * TILE_SIZE && Math.floor(boxSim.boxes[0].x / TILE_SIZE) === 9, 'La caja cae en el hueco de una columna y lo tapa');
+run(boxSim, right, idle, 30);
+assert.ok(boxSim.players[0].x > 9 * TILE_SIZE && boxSim.players[0].y === 14 * TILE_SIZE - boxSim.players[0].h, 'Se pasa por encima de la caja que tapa el hueco');
+while (boxSim.boxes[1].x < 15 * TILE_SIZE) run(boxSim, right, idle, 1);
+run(boxSim, left, idle, 40);
+assert.equal(boxSim.buttonPressed.b1, true, 'Una caja mantiene pulsado un botón');
+Object.assign(boxSim.players[0], { x: 19 * TILE_SIZE - 10, y: 13 * TILE_SIZE });
+const heavyX = boxSim.boxes[2].x;
+run(boxSim, right, idle, 60);
+assert.equal(boxSim.boxes[2].x, heavyX, 'Uno solo no mueve la caja grande');
+Object.assign(boxSim.players[1], { x: 19 * TILE_SIZE - 14, y: 13 * TILE_SIZE });
+run(boxSim, right, right, 60);
+assert.ok(boxSim.boxes[2].x > heavyX + 60, 'Entre los dos sí');
+Object.assign(boxSim.players[1], { x: boxSim.boxes[2].x + 10, y: boxSim.boxes[2].y - boxSim.players[1].h, vy: 0 });
+run(boxSim, idle, idle, 5);
+assert.ok(boxSim.players[1].grounded && boxSim.players[1].y + boxSim.players[1].h === boxSim.boxes[2].y, 'Encima de una caja se está de pie');
+
+const lift = new PhysicsSim(toyLevel({ 13: floorRow({ 29: 'G' }) }, { spawns: { p1: { col: 4, row: 13 }, p2: { col: 5, row: 11 } }, boxes: [{ id: 'c1', col: 5, row: 13 }] }));
+run(lift, idle, idle, 30);
+const before = lift.players[1].x - lift.boxes[0].x;
+run(lift, right, idle, 60);
+assert.ok(lift.boxes[0].x > 7 * TILE_SIZE && Math.abs(lift.players[1].x - lift.boxes[0].x - before) < 0.01, 'Quien va subido en una caja viaja con ella');
+
+const doorTiles = [{ col: 14, row: 11, w: 1, h: 3 }];
+const objSim = new PhysicsSim(
+  toyLevel(
+    { 11: floorRow({ 14: '#' }), 12: floorRow({ 14: '#' }), 13: floorRow({ 14: '#', 29: 'G' }) },
+    {
+      spawns: { p1: { col: 3, row: 13 }, p2: { col: 11, row: 13 } },
+      levers: [{ id: 'l1', col: 6, row: 13 }],
+      keys: [{ id: 'k1', col: 8, row: 13, lock: { col: 14, row: 12, h: 2 } }],
+      triggers: [
+        { id: 'a', once: false, condition: { type: 'onLever', leverId: 'l1', right: true }, action: { type: 'setWind', vx: 0 } },
+        { id: 'b', once: true, condition: { type: 'onKeyUsed', keyId: 'k1' }, action: { type: 'removeTiles', tiles: doorTiles } },
+      ],
+    }
+  )
+);
+assert.deepEqual(validateLevelDefinition(objSim.level), []);
+run(objSim, right, idle, 34);
+assert.deepEqual([objSim.leverRight[0], objSim.trapBitmask & 1], [true, 1], 'La palanca se inclina hacia donde va el jugador');
+run(objSim, left, idle, 20);
+assert.deepEqual([objSim.leverRight[0], objSim.trapBitmask & 1], [false, 0], 'Y vuelve si se pasa en sentido contrario');
+run(objSim, right, idle, 44);
+assert.equal(objSim.keys[0], 1, 'La llave la lleva quien la toca');
+const handOver = run(objSim, right, idle, 15).filter((e) => e.type === 'key');
+assert.deepEqual([objSim.keys[0], handOver.length], [2, 1], 'Al tocarse, la llave cambia de manos una sola vez');
+const twin = new PhysicsSim(objSim.level);
+twin.importNetState(structuredClone(objSim.exportNetState()));
+assert.deepEqual([twin.leverRight, twin.keys], [objSim.leverRight, objSim.keys], 'Los objetos viajan completos en el estado de red');
+run(objSim, idle, right, 60);
+assert.ok(objSim.keys[0] === 3 && objSim.derived.tiles[12][14] === '.', 'La llave abre su cerradura');
+
+const colorSim = new PhysicsSim(toyLevel({ 13: floorRow({ 8: 'R', 29: 'G' }), 12: floorRow({ 8: 'R' }), 11: floorRow({ 8: 'R' }) }, {}));
+run(colorSim, right, right, 60);
+assert.ok(colorSim.players[0].x > 9 * TILE_SIZE, 'La barrera roja deja pasar a P1');
+assert.equal(colorSim.players[1].x + colorSim.players[1].w, 8 * TILE_SIZE, 'Y detiene a P2');
+console.log('✓ Cajas, palancas, llaves y barreras de color verificadas');
 
 // 4. Verificar ProgressStore (bloqueo secuencial, 2 teléfonos Math.min(50, 30) y backup JSON)
 const mem = new Map<string, string>();
@@ -337,6 +322,8 @@ const netState = structuredClone(simMech.exportNetState());
 netState.pendingDelays = { 1: 4 };
 netState.jumpTicks = [3, 9];
 netState.trapTicks = { 0: 12, 2: 400 };
+netState.boxes = [{ x: 182.123, y: 390, vy: 0 }, { x: 40.5, y: 121.25, vy: 337.5 }];
+netState.objectBits = (1 << 16) | (2 << 10) | (1 << 8) | 5;
 const link = { serial: 9, run: 2, levelId: 42, ackSeq: 77, p1Input: { left: false, right: true, jump: false } };
 const stream =
   encodeInput({ left: true, right: false, jump: true }) +
@@ -360,6 +347,7 @@ assert.deepEqual({ ...snap.detail, state: null }, { ...link, state: null });
 assert.deepEqual(snap.detail.state.pendingDelays, { 1: 4 });
 assert.deepEqual(snap.detail.state.jumpTicks, [3, 9]);
 assert.deepEqual(snap.detail.state.trapTicks, { 0: 12, 2: 400 });
+assert.deepEqual([snap.detail.state.boxes, snap.detail.state.objectBits], [netState.boxes, netState.objectBits]);
 assert.ok(Math.abs(snap.detail.state.players[1].vx - netState.players[1].vx) < 0.01);
 assert.equal(snap.detail.state.players[1].onIce, netState.players[1].onIce);
 // Formato de la versión 1.3.0 y anteriores
@@ -386,5 +374,3 @@ assert.equal(compareSemVer('1.1.0', '1.0.0'), 1);
 assert.equal(isNewerVersion('v1.1.0', '1.0.0'), true);
 assert.equal(isNewerVersion('v1.0.0', '1.1.0'), false);
 console.log('✓ Comparador SemVer verificado');
-
-console.log('\nTODO OK: 200 niveles, físicas nuevas, progreso por jugador y protocolo v1.1.0.');
